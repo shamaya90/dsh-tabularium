@@ -219,10 +219,10 @@ test('还原没有 projcache 的会话也能成功', () => {
   assert.equal(existsSync(join(fx.root, '_quarantine')), false)
 })
 
-test('工具：15 个，隔离区与自动整理状态工具 schema 的 additionalProperties 是布尔', () => {
+test('工具：16 个，隔离区 / 恢复 / 自动整理状态工具 schema 的 additionalProperties 是布尔', () => {
   const fx = fixture()
   const tools = createTools(fx.root, cfgOf(fx))
-  assert.equal(tools.length, 15)
+  assert.equal(tools.length, 16)
   const names = tools.map((t) => t.name)
   for (const n of ['mem_quarantine_list', 'mem_quarantine_restore', 'mem_auto_tidy_status']) assert.ok(names.includes(n), n)
   assert.equal(new Set(names).size, names.length, '工具名不能重复')
