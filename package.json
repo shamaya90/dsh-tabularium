@@ -1,0 +1,86 @@
+{
+  "name": "dsh-tabularium",
+  "version": "1.0.3",
+  "private": false,
+  "description": "本地长期记忆与归档（档房）：检索、写入治理、每轮记忆导航、会话清单 / 归档 / 隔离区，以及上下文到阈值自动排整理。默认路径跟随 ~/.dsh，可用 TABULARIUM_ROOT 覆盖。",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": {
+      "default": "./lib/index.js"
+    },
+    "./client": "./client.js",
+    "./package.json": "./package.json",
+    "./lib/*": "./lib/*"
+  },
+  "files": [
+    "lib",
+    "client.js",
+    "cordis.patch.yml",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md",
+    "test"
+  ],
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "cordis",
+    "plugin",
+    "memory",
+    "local-memory",
+    "agent-memory",
+    "session-archive",
+    "记忆",
+    "本地记忆",
+    "归档",
+    "插件"
+  ],
+  "engines": {
+    "node": ">=22.15.0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-runtime",
+        "@deepseek-ai/dsh-client-ui-settings"
+      ]
+    }
+  },
+  "os": [
+    "linux",
+    "darwin",
+    "win32"
+  ],
+  "license": "MIT",
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.0.2",
+    "@deepseek-ai/dsh-llm": "^0.2.1-rc.2",
+    "@deepseek-ai/schemastery": "^3.18.2"
+  },
+  "dshTarget": "0.2.1-rc.2",
+  "scripts": {
+    "test": "node --test",
+    "smoke": "node test/client.smoke.mjs",
+    "check": "node --check lib/index.js",
+    "selftest": "node test/selftest.mjs",
+    "selftest:archive": "node test/selftest-archive.mjs",
+    "selftest:apply": "node test/selftest-apply.mjs",
+    "selftest:quarantine": "node test/selftest-quarantine.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shamaya90/dsh-tabularium.git"
+  },
+  "homepage": "https://github.com/shamaya90/dsh-tabularium#readme",
+  "bugs": {
+    "url": "https://github.com/shamaya90/dsh-tabularium/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

@@ -1,0 +1,23 @@
+# 依赖
+node_modules/
+
+# 日志 / 临时产物
+*.log
+auto-tidy.log
+
+# 本机调试脚本（不发布）
+scripts/_compact.js
+
+# 记忆根里的东西（这个仓库只放代码，不放记忆）
+.work/
+整理设置.json
+原文/
+摘要/
+日记/
+记忆库/
+
+# 备份 / 测试临时目录 / 系统垃圾
+*.bak*
+test/tmp*
+.DS_Store
+Thumbs.db

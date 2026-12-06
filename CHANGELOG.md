@@ -1,0 +1,91 @@
+# Changelog
+
+## 1.0.3 — 2026-12-07
+
+- 仓库整理：`.gitignore`、GitHub Actions（ubuntu/windows × Node 20/22）、删除开发期 asar 提取脚本与 `_compact.js`。
+- 测试夹具里的本机路径、真实人名 / 地名全部换成虚构的（`C:\Users\demo\memory`、林舟、杭州）；全仓库不再有个人信息。
+- `package.json` 补 `repository` / `homepage` / `bugs` / `publishConfig` / `files`，加 `.github/workflows/test.yml`。
+- 新增 `CHANGELOG.md` 和 README 的安装 / 开发 / 数据说明。
+
+## 1.0.2 — 2026-12-07
+
+- 概览「文件在哪」补一句「卸载或重装插件不会动记忆」，`/overview` 带 `pluginDir`，面板标出插件代码目录。
+
+## 1.0.1 — 2026-12-07
+
+- 概览新增「文件在哪」：`GET /api/tabularium/overview` 只读 stat 记忆根、五份文档、四个目录和整理设置，面板逐条列出路径 / 大小 / 是否已建，点路径复制。
+
+## 1.0.0 — 2026-12-07
+
+- 默认路径全部推导（`~/.dsh/tabularium`、`TABULARIUM_ROOT` 可覆盖），去掉所有本机硬编码路径；空环境下第一次打开就能用。
+- 首次写入自动建 `原文/ 摘要/ .work/`；`整理设置.json` 不存在按默认值跑。
+- 保留会话允许为空：plan 空 = 全不保留，apply 空 = 跳过引用改写。
+- 包元数据补齐，加 MIT LICENSE。
+
+## 0.12.1 — 2026-12-07
+
+- 面板页签从四个收成三个（概览 / 条目 / 整理）：条目页合并搜索，空查询走 `/entries`、有输入走 `/search`，命中带出处可展开复制。
+
+## 0.12.0 — 2026-12-07
+
+- 推理等级并进模型那一行；`/models` 每条带 `efforts` / `defaultEffort`，面板两个下拉联动。
+
+## 0.11.0 — 2026-12-07
+
+- 自动整理可选模型（`autoTidyProvider` / `autoTidyModel`），新增 `GET /models` 按优先级探测并写明 source。
+
+## 0.10.0 — 2026-12-07
+
+- 保留会话改成多选数组 `keepSessionIds`，plan / apply 支持多个保留；面板可展开勾选。
+
+## 0.9.5 — 2026-12-07
+
+- 会话里还有大任务在跑（plan active 或 todos 未完成）时不自动整理，等本人确认。
+
+## 0.9.4 — 2026-12-07
+
+- 忙闲 / 已有整理在跑交给新会话里的模型判断，插件只判阈值和冷却。
+
+## 0.9.3 — 2026-12-07
+
+- 整理范围口径改成「只保留整理会话自己」，旧会话也归档；`mem_archive_apply` 支持显式覆盖 keepSessionId。
+
+## 0.9.2 — 2026-12-07
+
+- 加 `tidyAllOthers` 范围开关：打开后除整理会话外的所有会话都进归档清单。
+
+## 0.9.1 — 2026-12-07
+
+- 自动整理判定改成「现在能不能整理」：阈值 / 冷却 / 读不到上下文，各有明确原因。
+
+## 0.9 — 2026-12-07
+
+- 触发自动整理时用 `ctx.agents.create` 新开一个会话跑整理，旧会话不再收到提示；失败回退旧行为。
+
+## 0.8 — 2026-12-07
+
+- 每 60 秒巡检测量根会话上下文占用，到阈值排一条整理提示词（冷却可配）。
+
+## 0.7 — 2026-12-06
+
+- 隔离区管理：`mem_quarantine_list` / `mem_quarantine_restore`，能看批次、能还原，只清空目录不删日志。
+
+## 0.6 — 2026-12-06
+
+- 删除与引用清理：`mem_archive_apply` 把会话目录和 projcache 移进 `_quarantine`，改 workspace / schedule / 插件配置里的旧引用，confirm 必须手打「删除」。
+
+## 0.5 — 2026-12-06
+
+- 面板新增「整理」页：扫描清单、归档成文件、设置存 `整理设置.json`。
+
+## 0.4 — 2026-12-06
+
+- 整理准备层：`mem_archive_plan` 列出会话清单，`mem_archive_session` 落 `原文/ 摘要/ .work/`，不删原会话。
+
+## 0.2 — 2026-12-06
+
+- 写入治理：add / verify / supersede / forget / restore，带 mtime 并发保护、写前备份、原子写和回读校验。
+
+## 0.1 — 2026-12-06
+
+- 只读：`mem_list` / `mem_search` / `mem_stats`、每轮 ≤300 字记忆导航、只读面板。
