@@ -44,7 +44,7 @@ DeepSeek Harness 的本地长期记忆插件：记忆就是一堆能直接打开
 ```bash
 git clone https://github.com/<org>/dsh-tabularium.git
 cd dsh-tabularium
-node --test                 # 211 项；全在 %TEMP% 的假 home 里跑，不碰真实记忆
+node --test                 # 222 项；全在 %TEMP% 的假 home 里跑，不碰真实记忆
 node test/client.smoke.mjs  # 客户端模块冒烟
 ```
 
@@ -52,6 +52,14 @@ node test/client.smoke.mjs  # 客户端模块冒烟
 - 本地调试用 `pnpm add file:<仓库路径>` 装进 profile，改完重启 DSH 生效。
 - `cordis.patch.yml` 的 `dsh.bundle.patch` 是相对路径（`./cordis.patch.yml`），npm 安装和 `file:` 安装都成立。
 - `scripts/probe-*.mjs` 是本机调试用的小工具（读已装的 DSH 或 projcache），不参与测试、也不发布。
+
+## v1.0.5 安全补丁（2026-12-07）
+
+- **apply 结构约束**：默认拒绝空保留集合（显式 `allowEmptyKeep:true` 才放行）；`sessionIds` 里出现受保护（正在运行）的会话整次拒绝；工具层默认把当前会话加进保护集，面板/脚本可显式传 `protectSessionIds`。
+- **id 扩宽**：卡片 id 从 6 位十六进制改成 32 位（128 bit），碰撞时返回明确错误；旧数据继续可读，按文本去重。
+- **跨盘校验**：复制后比对文件数与总字节，不一致就删目标、留源；目录里有符号链接则拒绝整次搬移。
+- **busyOf**：未知状态返回 `busy:true, known:false`，不再默认成空闲。
+- **YAML 校验**：改 `cordis.patch.yml` 前做最小缩进/键/引号校验，失败不写文件。
 
 ## v1.0.3 仓库整理（2026-12-07）
 
@@ -639,7 +647,7 @@ dsh plugin --profile desktop add dsh-tabularium
 ## 验收（自己跑）
 
 ```powershell
-node --test                        # 211 项全过：v0.8 的 7 个纯判定 + 4 个设置键 + 5 个读占用 + 6 个巡检 + 1 个状态工具 + 1 个日志滚动 + 3 个接口用例，v0.9 的 14 个新开会话用例，v0.9.1/0.9.4 的 16 个判定/忙闲/整理占用用例（忙闲只展示、不拦触发），v0.9.2/0.9.3 的 9 个范围/提示词用例 + 5 个 apply keep 覆盖用例，v0.9.5 的 14 个大任务信号用例，v0.10.0 的 13 个多保留会话用例 + 2 个接口用例 + 1 个面板展开冒烟，v0.11.0/0.12.0 的 18 个模型选择/探测/efforts 用例，v1.0.0 的 5 个空环境首次安装用例 + v1.0.1 的 /overview 与面板用例（假 agents / 假投影 / 假 home，绝不真开会话、不碰真实目录），加原有的隔离区/归档/删除/写入/检索/注入
+node --test                        # 222 项全过：v0.8 的 7 个纯判定 + 4 个设置键 + 5 个读占用 + 6 个巡检 + 1 个状态工具 + 1 个日志滚动 + 3 个接口用例，v0.9 的 14 个新开会话用例，v0.9.1/0.9.4 的 16 个判定/忙闲/整理占用用例（忙闲只展示、不拦触发），v0.9.2/0.9.3 的 9 个范围/提示词用例 + 5 个 apply keep 覆盖用例，v0.9.5 的 14 个大任务信号用例，v0.10.0 的 13 个多保留会话用例 + 2 个接口用例 + 1 个面板展开冒烟，v0.11.0/0.12.0 的 18 个模型选择/探测/efforts 用例，v1.0.0 的 5 个空环境首次安装用例 + v1.0.1 的 /overview 与面板用例 + v1.0.5 的 10 个安全用例（空 keep 拒绝、受保护会话、id 扩宽与碰撞、跨盘校验、YAML 校验），加原有的隔离区/归档/删除/写入/检索/注入
 node scripts/probe-pressure.mjs    # 只读：从 session_projcache 打一份真实的 contextPressure 快照
 node scripts/probe-agents.mjs      # 只读：从本机 DSH（asar / checkout）打出 agents.create 的真实签名与返回形状
 node test/selftest-quarantine.mjs  # 假 home：造两批隔离区 → 列表 → 还原一个 → 再列表，打印树和动作

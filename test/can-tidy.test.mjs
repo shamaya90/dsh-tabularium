@@ -82,11 +82,11 @@ test('REASON_TEXT：每个判定原因都有中文', () => {
   for (const r of TIDY_REASONS) assert.equal(typeof REASON_TEXT[r], 'string')
 })
 
-test('busyOf：读 status；读不到当空闲且 known=false', () => {
+test('busyOf：读不到 status 时按"忙"算（v1.0.5：未知不得默认空闲）', () => {
   assert.deepEqual(busyOf({ status: 'running' }), { busy: true, known: true })
   assert.deepEqual(busyOf({ status: 'idle' }), { busy: false, known: true })
-  assert.deepEqual(busyOf({}), { busy: false, known: false })
-  assert.deepEqual(busyOf(null), { busy: false, known: false })
+  assert.deepEqual(busyOf({}), { busy: true, known: false })
+  assert.deepEqual(busyOf(null), { busy: true, known: false })
 })
 
 test('aliveTidySessions：拿不到的 id 自然清掉', () => {
@@ -197,7 +197,7 @@ test('会话正在跑（busy）：照常触发，忙闲只做展示', async () =
   rmSync(root, { recursive: true, force: true })
 })
 
-test('busy 取不到：当空闲放行，并在 status 里标 busyKnown=false', async () => {
+test('busy 取不到：按忙展示，但不拦触发（v0.9.4 起判定不看 busy）', async () => {
   const root = tempRoot()
   saveSettings(root, settingsOf(), CFG)
   const unknown = fakeAgent('session-nostatus', { pressureTokens: 900, contextWindow: 1000 }, { model: MODEL })
@@ -209,8 +209,9 @@ test('busy 取不到：当空闲放行，并在 status 里标 busyKnown=false', 
   assert.equal(agents.calls.length, 1)
   const row = svc.getStatus().sessions[0]
   assert.equal(row.busyKnown, false, '读不到 status 要标出来')
-  assert.equal(row.busy, false)
-  assert.equal(row.canTidy, true)
+  assert.equal(row.busy, true, '未知状态按忙算，不能默认成空闲')
+  assert.equal(row.canTidy, true, '判定仍不看 busy，所以照样可以整理')
+  assert.match(svc.getStatus().text, /忙闲未知（按不空闲处理/)
   rmSync(root, { recursive: true, force: true })
 })
 

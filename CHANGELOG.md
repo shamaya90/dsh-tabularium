@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.5 — 2026-12-07
+
+- apply 安全补丁：默认拒绝空保留集合（显式 allowEmptyKeep 才放行）；sessionIds 里出现受保护（正在运行）的会话整次拒绝，工具层默认把当前会话加进保护集。
+- 卡片 id 从 6 位 hex 扩到 32 位（128 bit），碰撞时返回明确错误，不再静默丢弃；旧 6 位 id 继续可读、按文本去重。
+- 跨盘搬移复制后做文件数 + 总字节校验，不一致就删目标、留源；符号链接不再静默跳过。
+- busyOf 未知状态按"忙"返回（busy:true, known:false）。
+- 改 cordis.patch.yml 前做 YAML 最小校验，失败不动文件。
+
 ## 1.0.3 — 2026-12-07
 
 - 仓库整理：`.gitignore`、GitHub Actions（ubuntu/windows × Node 20/22）、删除开发期 asar 提取脚本与 `_compact.js`。
