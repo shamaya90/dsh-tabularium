@@ -27,6 +27,7 @@ const SETTINGS = {
   autoTidyEffort: 'low',
   tidyAllOthers: false,
   autoProtectCurrent: true,
+  autoQuarantineArchived: false,
   file: 'C:\\fake\\整理设置.json',
   exists: true,
 }
@@ -219,6 +220,20 @@ test('保留会话：折叠行显示已选数量，点开能渲染会话列表�
   // v1.0.6：自动保护当前会话的勾选 + 风险说明
   assert.match(text, /自动保护正在运行的会话（关掉后可以删自己所在的会话）/)
   assert.match(text, /风险自负/)
+  // v1.1.1：危险区自动隔离的勾选 + 红字后果
+  assert.match(text, /整理完自动把会话移进隔离区（不再等我说「删」）/)
+  assert.match(text, /归档仍在，但会话会立刻从列表消失；要找回得去隔离区还原/)
+  const aqLabel = find(el, (n) => n.type === 'label' && textOf(n).includes('整理完自动把会话移进隔离区'))[0]
+  assert.ok(aqLabel, '要有自动隔离的 label')
+  const aqBox = find(aqLabel, (n) => n.type === 'input' && n.props.type === 'checkbox')[0]
+  assert.ok(aqBox, '要有复选框')
+  assert.equal(aqBox.props.checked, false, '默认应该是关的')
+  aqBox.props.onChange({ target: { checked: true } })
+  el = await settle(Panel)
+  const aqLabel2 = find(el, (n) => n.type === 'label' && textOf(n).includes('整理完自动把会话移进隔离区'))[0]
+  const aqBox2 = find(aqLabel2, (n) => n.type === 'input' && n.props.type === 'checkbox')[0]
+  assert.equal(aqBox2.props.checked, true, '点一下要能勾上')
+  text = textOf(el)
   const protectLabel = find(el, (n) => n.type === 'label' && textOf(n).includes('自动保护正在运行的会话'))[0]
   assert.ok(protectLabel, '要有自动保护的 label')
   const protectBox = find(protectLabel, (n) => n.type === 'input' && n.props.type === 'checkbox')[0]

@@ -3,7 +3,7 @@
  * v1.1 场景验证：只碰 tmpdir，绝不碰真实记忆根。
  *
  * 用法：node scripts/scenarios.mjs
- * 五组：整理 / 恢复 / 手动删除 / 并发写入与锁 / 崩溃注入 → recover。
+ * 六组：整理 / 恢复 / 手动删除 / 并发写入与锁 / 崩溃注入 → recover / 自动隔离。
  * 子进程模式由本文件自己复用（--child-write / --child-lock / --child-crash）。
  */
 
@@ -22,6 +22,8 @@ import { listQuarantine, restoreQuarantine } from '../lib/archive/quarantine.js'
 import { pendingJournals, recoverJournal, hashPath } from '../lib/archive/journal.js'
 import { acquireLock } from '../lib/core/lock.js'
 import { addRecord } from '../lib/govern/write.js'
+import { createTools } from '../lib/index.js'
+import { saveSettings } from '../lib/archive/settings.js'
 
 const SELF = fileURLToPath(import.meta.url)
 const mode = process.argv[2] || ''
@@ -207,6 +209,26 @@ console.log('=== Scenario 5: 崩溃注入（第 1 个 move 后 exit 9）→ reco
     }
   }
   check(pendingJournals(fx.root).length === 0, '恢复后没有未完成 journal')
+}
+
+console.log('=== Scenario 6: 自动隔离（危险区开关 → 归档 → 进 _quarantine） ===')
+{
+  const fx = fixture()
+  const cfg = cfgOf(fx)
+  const saved = saveSettings(fx.root, { keepSessionIds: [KEEP], autoQuarantineArchived: true }, cfg)
+  check(saved.ok === true, '设置写入成功')
+  const tool = createTools(fx.root, cfg).find((t) => t.name === 'mem_archive_session')
+  const r = await tool.execute({ sessionId: MAIN, confirm: true }, {})
+  check(r.ok === true, '归档成功', r.note && r.note.slice(0, 160))
+  check(r.autoQuarantined === true, 'autoQuarantined = true', r.note)
+  check(existsSync(fx.sessionDir(MAIN)) === false, '会话目录已离开 sessionsRoot')
+  const qRoot = join(fx.root, '_quarantine')
+  const inQ = existsSync(qRoot) && readdirSync(qRoot).some((stamp) => existsSync(join(qRoot, stamp, MAIN)))
+  check(inQ === true, '目录进 _quarantine')
+  const yuanwen = join(fx.root, '原文')
+  check(existsSync(yuanwen) && readdirSync(yuanwen).length > 0, '原文还在')
+  check(existsSync(fx.sessionDir(KEEP)) === true, 'keep 里那个没被动')
+  check(pendingJournals(fx.root).length === 0, 'journal 已 commit')
 }
 
 for (const p of fixtures) { try { rmSync(p, { recursive: true, force: true }) } catch { /* 清不掉算了 */ } }

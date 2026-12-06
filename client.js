@@ -486,6 +486,8 @@ window.__ModuleLoader__.load({
             tidyAllOthers: Boolean(stg && stg.tidyAllOthers),
             // v1.0.6：默认开；关掉后 apply 不再自动保护执行中的会话
             autoProtectCurrent: stg ? stg.autoProtectCurrent !== false : true,
+            // v1.1.1：危险区开关，默认关
+            autoQuarantineArchived: Boolean(stg && stg.autoQuarantineArchived),
           })
           if (!r.ok) { setArErr(r.note || '存不下'); return }
           setStg(r.settings)
@@ -512,7 +514,9 @@ window.__ModuleLoader__.load({
           if (!r.ok) { setArErr(r.note || '归档不了'); return }
           setArchived((old) => ({ ...old, [id]: true }))
           setSel((old) => (old.includes(id) ? old : [...old, id]))
-          setArMsg('已归档 ' + (r.title || id) + '：' + (r.files || []).length + ' 个文件，事件 ' + r.events + '（已自动勾选，可进危险区）')
+          setArMsg(r.autoQuarantined
+            ? '已归档并移进隔离区 ' + (r.title || id) + '：原文还在；要找回得去隔离区还原'
+            : '已归档 ' + (r.title || id) + '：' + (r.files || []).length + ' 个文件，事件 ' + r.events + '（已自动勾选，可进危险区）')
         } catch (e) { setArErr(String(e.message || e)) } finally { setBusy('') }
       }
 
@@ -932,6 +936,17 @@ window.__ModuleLoader__.load({
             '「执行」会把勾选的会话目录和 projcache 整体移进 记忆根的 _quarantine\\<时间戳>\\（不是硬删），'
             + '再把 workspace.json / schedule.json / 五个插件配置里的旧引用改到「保留会话」。'
             + 'cordis.patch.yml 默认不动，勾了才改，改完要重启。'),
+          h('label', { style: { display: 'flex', gap: 6, alignItems: 'flex-start', marginTop: 10, fontSize: 13, cursor: 'pointer' } },
+            h('input', {
+              type: 'checkbox',
+              checked: Boolean(stg && stg.autoQuarantineArchived),
+              style: { marginTop: 2 },
+              onChange: (e) => patchStg('autoQuarantineArchived', e.target.checked),
+            }),
+            h('span', null,
+              '整理完自动把会话移进隔离区（不再等我说「删」）',
+              h('div', { style: { color: '#c33', fontSize: 11, lineHeight: 1.5, marginTop: 2 } },
+                '归档仍在，但会话会立刻从列表消失；要找回得去隔离区还原。'))),
           h('div', { style: { marginTop: 8, fontSize: 12 } },
             '已选 ' + sel.length + ' 个：' + (sel.length ? sel.join('、') : '（先在清单里勾；「保留」永远不会被勾）')),
           h('input', {

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.1 — 2026-12-07
+
+- 新设置 `autoQuarantineArchived`（默认 false）：`mem_archive_session` 归档成功后，若开着就紧接着对这一个会话执行完整 apply（锁 → journal → move → verify → refs → commit），不抄近路。
+- 三道硬闸：在保留集合 → 跳过并写「在保留集合，未移动」；在 protectSessionIds / 当前执行会话 → 跳过；有未完成 journal → 拒绝并提示先 `mem_archive_recover`。
+- `mem_archive_session` 返回值加 `autoQuarantined` / `quarantineDir`；跳过时 note 写原因。面板归档路径（`/archive/session`）同样生效。
+- 面板「整理 → 危险区」加勾选与红字后果说明；设置读写带上这个键。
+
 ## 1.1.0 — 2026-12-07
 
 - 新增 `lib/core/lock.js`：token + 心跳 + 持有者校验 + 接管审计（`lock-audit.jsonl`），不靠"超时删锁"。

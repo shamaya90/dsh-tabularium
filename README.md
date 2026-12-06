@@ -44,7 +44,7 @@ DeepSeek Harness 的本地长期记忆插件：记忆就是一堆能直接打开
 ```bash
 git clone https://github.com/<org>/dsh-tabularium.git
 cd dsh-tabularium
-node --test                 # 242 项；全在 %TEMP% 的假 home 里跑，不碰真实记忆
+node --test                 # 248 项；全在 %TEMP% 的假 home 里跑，不碰真实记忆
 node scripts/scenarios.mjs  # 五组真实场景（tmpdir）
 node test/client.smoke.mjs  # 客户端模块冒烟
 ```
@@ -53,6 +53,14 @@ node test/client.smoke.mjs  # 客户端模块冒烟
 - 本地调试用 `pnpm add file:<仓库路径>` 装进 profile，改完重启 DSH 生效。
 - `cordis.patch.yml` 的 `dsh.bundle.patch` 是相对路径（`./cordis.patch.yml`），npm 安装和 `file:` 安装都成立。
 - `scripts/probe-*.mjs` 是本机调试用的小工具（读已装的 DSH 或 projcache），不参与测试、也不发布。
+
+## v1.1.1 危险区：整理完自动隔离（2026-12-07）
+
+- 设置 `autoQuarantineArchived`（默认 `false`，存 `整理设置.json`）：`mem_archive_session` 归档成功后，若开着就紧接着对这一个会话执行完整 apply（锁 → journal → move → verify → refs → commit），走 v1.1 流程，不抄近路。
+- 三道硬闸：在保留集合 → 跳过并写「在保留集合，未移动」；在 `protectSessionIds` / 当前执行会话 → 跳过；有未完成 journal → 拒绝并提示先 `mem_archive_recover`。
+- 返回值加 `autoQuarantined` / `quarantineDir`，跳过时 note 写原因。面板归档（`/archive/session`）同样生效。
+- 面板「整理 → 危险区」加勾选：「整理完自动把会话移进隔离区（不再等我说「删」）」，红字写明：归档仍在，但会话会立刻从列表消失；要找回得去隔离区还原。
+- 已知边界：面板的 `/archive/session` 没有 exec 上下文，「当前执行会话」这道保护只在工具调用（`mem_archive_session`）时生效。
 
 ## v1.1.0 锁 + 事务日志 + 崩溃恢复（2026-12-07）
 
@@ -663,7 +671,7 @@ dsh plugin --profile desktop add dsh-tabularium
 ## 验收（自己跑）
 
 ```powershell
-node --test                        # 242 项全过：v0.8 的 7 个纯判定 + 4 个设置键 + 5 个读占用 + 6 个巡检 + 1 个状态工具 + 1 个日志滚动 + 3 个接口用例，v0.9 的 14 个新开会话用例，v0.9.1/0.9.4 的 16 个判定/忙闲/整理占用用例（忙闲只展示、不拦触发），v0.9.2/0.9.3 的 9 个范围/提示词用例 + 5 个 apply keep 覆盖用例，v0.9.5 的 14 个大任务信号用例，v0.10.0 的 13 个多保留会话用例 + 2 个接口用例 + 1 个面板展开冒烟，v0.11.0/0.12.0 的 18 个模型选择/探测/efforts 用例，v1.0.0 的 5 个空环境首次安装用例 + v1.0.1 的 /overview 与面板用例 + v1.0.5 的 10 个安全用例（空 keep 拒绝、受保护会话、id 扩宽与碰撞、跨盘校验、YAML 校验）+ v1.0.6 的 5 个自动保护开关用例，加原有的隔离区/归档/删除/写入/检索/注入
+node --test                        # 248 项全过：v0.8 的 7 个纯判定 + 4 个设置键 + 5 个读占用 + 6 个巡检 + 1 个状态工具 + 1 个日志滚动 + 3 个接口用例，v0.9 的 14 个新开会话用例，v0.9.1/0.9.4 的 16 个判定/忙闲/整理占用用例（忙闲只展示、不拦触发），v0.9.2/0.9.3 的 9 个范围/提示词用例 + 5 个 apply keep 覆盖用例，v0.9.5 的 14 个大任务信号用例，v0.10.0 的 13 个多保留会话用例 + 2 个接口用例 + 1 个面板展开冒烟，v0.11.0/0.12.0 的 18 个模型选择/探测/efforts 用例，v1.0.0 的 5 个空环境首次安装用例 + v1.0.1 的 /overview 与面板用例 + v1.0.5 的 10 个安全用例（空 keep 拒绝、受保护会话、id 扩宽与碰撞、跨盘校验、YAML 校验）+ v1.0.6 的 5 个自动保护开关用例，加原有的隔离区/归档/删除/写入/检索/注入
 node scripts/probe-pressure.mjs    # 只读：从 session_projcache 打一份真实的 contextPressure 快照
 node scripts/probe-agents.mjs      # 只读：从本机 DSH（asar / checkout）打出 agents.create 的真实签名与返回形状
 node test/selftest-quarantine.mjs  # 假 home：造两批隔离区 → 列表 → 还原一个 → 再列表，打印树和动作
