@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.0 — 2026-12-07
+
+- 新增 `lib/core/lock.js`：token + 心跳 + 持有者校验 + 接管审计（`lock-audit.jsonl`），不靠"超时删锁"。
+- 新增 `lib/archive/journal.js`：apply 每一步先 pending 再 done，记 source/target/sha256/大小；`recoverJournal` 按状态机重做 / 标 done / 删残留源 / 哈希不一致转 manual。
+- 新增工具 `mem_archive_recover`（预演 / `confirm:"恢复"`）；apply 发现有未完成 journal 会拒绝，先恢复再跑。
+- `writeGate` 接入同一把锁：读 → 改 → 临时文件（uuid）→ fsync → rename，mtime 检查保留为二次校验。
+- apply 遇到缺失会话不再整次拒绝：记一条 `session-missing`，其他会话照常处理。
+- 新增 `scripts/scenarios.mjs`：五组场景（整理 / 恢复 / 手动删除 / 并发写入 / 崩溃注入），全部在 tmpdir。
+
 ## 1.0.6 — 2026-12-07
 
 - 新设置 `autoProtectCurrent`（默认 true）：`mem_archive_apply` 是否把执行它的会话自动加进保护集；关掉后只认显式传的 `protectSessionIds`。
