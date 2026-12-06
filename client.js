@@ -151,6 +151,8 @@ window.__ModuleLoader__.load({
       const [kind, setKind] = React.useState('')
       const [confFilter, setConfFilter] = React.useState('')
       const [budget, setBudget] = React.useState('4000')
+      // v1.0.4：默认不搜已遗忘 / 已覆盖的卡片
+      const [showClosed, setShowClosed] = React.useState(false)
       const [res, setRes] = React.useState({ mode: 'entries', rows: [] })
       const [openSrc, setOpenSrc] = React.useState('')
       const [err, setErr] = React.useState('')
@@ -178,8 +180,10 @@ window.__ModuleLoader__.load({
         ]
         const k = opts.kind !== undefined ? opts.kind : kind
         const c = opts.confidence !== undefined ? opts.confidence : confFilter
+        const closed = opts.showClosed !== undefined ? opts.showClosed : showClosed
         if (k) params.push('kind=' + encodeURIComponent(k))
         if (c) params.push('confidence=' + encodeURIComponent(c))
+        if (closed) params.push('all=1')
         return jget('/search?' + params.join('&'))
           .then((r) => setRes({ mode: 'search', hits: r }))
           .catch((e) => setErr(String(e && e.message ? e.message : e)))
@@ -377,6 +381,14 @@ window.__ModuleLoader__.load({
             onChange: (e) => { const v = e.target.value; setBudget(v); reload({ budget: v }) },
             style: { ...inputStyle, width: 96 },
           }),
+          h('label', { title: '把已遗忘 / 已覆盖的旧卡片也搜出来', style: { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, opacity: 0.8 } }, [
+            h('input', {
+              type: 'checkbox',
+              checked: showClosed,
+              onChange: (e) => { const v = e.target.checked; setShowClosed(v); reload({ showClosed: v }) },
+            }),
+            '含旧记忆',
+          ]),
           h('button', { onClick: doSearch, style: { padding: '6px 14px', borderRadius: 6, color: 'inherit' } }, '搜'),
         ),
         q.trim() ? h('div', { style: { display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' } },
@@ -388,7 +400,7 @@ window.__ModuleLoader__.load({
         ) : null,
         h('div', { style: { ...mute, marginTop: 6 } },
           q.trim()
-            ? '有字＝全档案搜索，出处点一下能展开、复制；类型/可信度只筛记忆卡片，预算只作用于搜索。'
+            ? '有字＝全档案搜索，出处点一下能展开、复制；类型/可信度只筛记忆卡片，预算只作用于搜索；默认不含已遗忘 / 已覆盖的卡片，勾「含旧记忆」才带上。'
             : '空着＝列出记忆卡片，点右边的 A/B/C 能改可信度；在搜索框敲字就切成全档案搜索。'),
         res.mode === 'search' ? searchResults
           : (entryRows.length ? entryRows : h('div', { style: mute }, '没有条目。')),

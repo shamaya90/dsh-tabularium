@@ -89,3 +89,7 @@
 ## 0.1 — 2026-12-06
 
 - 只读：`mem_list` / `mem_search` / `mem_stats`、每轮 ≤300 字记忆导航、只读面板。
+
+## 1.0.4
+
+- 修：`mem_search` 默认不再返回 `forgotten` / `superseded` 的卡片（之前会把已遗忘、已被覆盖的旧事实搜出来）。新增 `includeClosed` 参数，面板加「含旧记忆」勾选。

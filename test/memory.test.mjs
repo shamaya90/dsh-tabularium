@@ -85,3 +85,32 @@ test('记录归一化与有效清晰度', () => {
   const pinned = normalizeRecord({ id: 'y', text: 't', pinned: true, clarity: 0.1 })
   assert.equal(effectiveClarity(pinned), 1)
 })
+
+test('搜索默认只返回 active：遗忘 / 被覆盖的卡片不出现', async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const root = mkdtempSync(join(tmpdir(), 'tabu-closed-'))
+  try {
+    mkdirSync(join(root, '记忆库'), { recursive: true })
+    const now = Date.now() / 1000
+    const rows = [
+      { id: 'act1', text: '现行事实：用 zstd 解日志', status: 'active', kind: '知识', confidence: 'A', clarity: 1, created_at: now, touched_at: now, half_life_days: 365, tags: [] },
+      { id: 'old1', text: '过期事实：日志是明文', status: 'superseded', superseded_by: 'act1', kind: '知识', confidence: 'A', clarity: 1, created_at: now, touched_at: now, half_life_days: 365, tags: [] },
+      { id: 'gone1', text: '忘掉的事：旧路径在 D 盘', status: 'forgotten', kind: '知识', confidence: 'B', clarity: 1, created_at: now, touched_at: now, half_life_days: 365, tags: [] },
+    ]
+    writeFileSync(join(root, '记忆库', '记忆.jsonl'), rows.map((o) => JSON.stringify(o)).join('\n') + '\n', 'utf8')
+
+    const plain = search({ root, q: '事实' })
+    const ids = plain.hits.filter((hh) => hh.kind === 'memory').map((hh) => hh.id)
+    assert.deepEqual(ids, ['act1'], '默认只给 active')
+
+    const gone = search({ root, q: '忘掉' })
+    assert.equal(gone.hits.length, 0, '遗忘的卡片查不到')
+
+    const hist = search({ root, q: '事实', includeClosed: true })
+    const histIds = hist.hits.filter((hh) => hh.kind === 'memory').map((hh) => hh.id).sort()
+    assert.deepEqual(histIds, ['act1', 'old1'], '显式要历史时旧卡片才回来')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
