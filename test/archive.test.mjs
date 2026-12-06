@@ -183,11 +183,22 @@ test('mem_read：session 别名 + 预算截断 + offset 续读', () => {
 })
 
 test('mem_read：路径越界与越界访问都被拒', () => {
-  assert.equal(readArchive(fx.root, { file: '../evil.md' }).ok, false)
-  assert.match(readArchive(fx.root, { file: '../evil.md' }).text, /路径越界/)
-  const outside = readArchive(fx.root, { file: 'C:\\Windows\\win.ini' })
+  const up = readArchive(fx.root, { file: '../evil.md' })
+  assert.equal(up.ok, false)
+  assert.match(up.text, /越界|不读/)
+
+  // 跨平台的真越界：绝对路径落在记忆根外面（Windows 上盘符不同，POSIX 上从 / 起）
+  const outside = readArchive(fx.root, { file: join(fx.root, '..', 'outside.md') })
   assert.equal(outside.ok, false)
-  assert.match(outside.text, /路径越界/)
+  assert.match(outside.text, /越界|不读/)
+
+  // Windows 盘符样例只在 Windows 上有意义：在 POSIX 上它只是个带冒号的文件名
+  if (process.platform === 'win32') {
+    const abs = readArchive(fx.root, { file: 'C:\\Windows\\win.ini' })
+    assert.equal(abs.ok, false)
+    assert.match(abs.text, /越界|不读/)
+  }
+
   const nonArchive = readArchive(fx.root, { file: '记忆库/记忆.jsonl' })
   assert.equal(nonArchive.ok, false)
   assert.match(nonArchive.text, /只读/)

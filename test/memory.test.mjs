@@ -30,7 +30,7 @@ test('日记按月定位：2026-12-06 -> 日记/2026-12/2026-12-06.md', () => {
 })
 
 test('路径越界被拒', () => {
-  assert.throws(() => resolveInside(fx.root, '..\\evil.txt'), /路径越界/)
+  assert.throws(() => resolveInside(fx.root, join('..', 'evil.txt')), /路径越界/)
   assert.throws(() => resolveInside(fx.root, '../../../etc/passwd'), /路径越界/)
   assert.doesNotThrow(() => resolveInside(fx.root, join('日记', '2026-12', '2026-12-05.md')))
 })
