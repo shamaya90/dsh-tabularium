@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.6 — 2026-12-07
+
+- 新设置 `autoProtectCurrent`（默认 true）：`mem_archive_apply` 是否把执行它的会话自动加进保护集；关掉后只认显式传的 `protectSessionIds`。
+- 面板「整理 → 设置」加勾选与风险说明；返回值带 `autoProtectCurrent`，预演/执行说明写明当前开还是关。
+
 ## 1.0.5 — 2026-12-07
 
 - apply 安全补丁：默认拒绝空保留集合（显式 allowEmptyKeep 才放行）；sessionIds 里出现受保护（正在运行）的会话整次拒绝，工具层默认把当前会话加进保护集。

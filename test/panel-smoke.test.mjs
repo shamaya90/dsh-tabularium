@@ -26,6 +26,7 @@ const SETTINGS = {
   autoTidyNewSession: true,
   autoTidyEffort: 'low',
   tidyAllOthers: false,
+  autoProtectCurrent: true,
   file: 'C:\\fake\\整理设置.json',
   exists: true,
 }
@@ -215,6 +216,22 @@ test('保留会话：折叠行显示已选数量，点开能渲染会话列表�
   el = await settle(Panel)
   let text = textOf(el)
   assert.match(text, /保留会话（勾选的不动）/, '要有「保留会话」可展开行')
+  // v1.0.6：自动保护当前会话的勾选 + 风险说明
+  assert.match(text, /自动保护正在运行的会话（关掉后可以删自己所在的会话）/)
+  assert.match(text, /风险自负/)
+  const protectLabel = find(el, (n) => n.type === 'label' && textOf(n).includes('自动保护正在运行的会话'))[0]
+  assert.ok(protectLabel, '要有自动保护的 label')
+  const protectBox = find(protectLabel, (n) => n.type === 'input' && n.props.type === 'checkbox')[0]
+  assert.ok(protectBox, '要有复选框')
+  assert.equal(protectBox.props.checked, true, '默认应该是勾上的')
+  protectBox.props.onChange({ target: { checked: false } })
+  el = await settle(Panel)
+  const label2 = find(el, (n) => n.type === 'label' && textOf(n).includes('自动保护正在运行的会话'))[0]
+  const box2 = find(label2, (n) => n.type === 'input' && n.props.type === 'checkbox')[0]
+  assert.equal(box2.props.checked, false, '点一下要能取消勾选')
+  box2.props.onChange({ target: { checked: true } })
+  el = await settle(Panel)
+  text = textOf(el)
   assert.match(text, /已选 1 个/, '折叠行要带已选数量')
   assert.equal(find(el, (n) => n.type === 'input' && n.props.type === 'checkbox' && textOf(n).includes('甲会话')).length, 0, '折叠时不该渲染会话行')
 

@@ -484,6 +484,8 @@ window.__ModuleLoader__.load({
             autoTidyProvider: (stg && stg.autoTidyProvider) || '',
             autoTidyModel: (stg && stg.autoTidyModel) || '',
             tidyAllOthers: Boolean(stg && stg.tidyAllOthers),
+            // v1.0.6：默认开；关掉后 apply 不再自动保护执行中的会话
+            autoProtectCurrent: stg ? stg.autoProtectCurrent !== false : true,
           })
           if (!r.ok) { setArErr(r.note || '存不下'); return }
           setStg(r.settings)
@@ -817,6 +819,15 @@ window.__ModuleLoader__.load({
         stg ? h('div', { style: box },
           h('div', { style: { fontWeight: 600, marginBottom: 2 } }, '设置'),
           keepBlock(),
+          h('label', { style: { display: 'flex', gap: 6, alignItems: 'center', marginTop: 10, fontSize: 13, cursor: 'pointer' } },
+            h('input', {
+              type: 'checkbox',
+              checked: stg.autoProtectCurrent !== false,
+              onChange: (e) => patchStg('autoProtectCurrent', e.target.checked),
+            }),
+            '自动保护正在运行的会话（关掉后可以删自己所在的会话）'),
+          h('div', { style: { ...mute, fontSize: 11, marginTop: 2, lineHeight: 1.5 } },
+            '开着时，mem_archive_apply 会把执行它的会话自动加进保护集，sessionIds 里带上它就整次拒绝；关掉后只认显式传的保护集合——把当前会话列进去会把正在写的日志一起搬进隔离区，风险自负。'),
           field('sessionsRoot', '会话日志根', '默认 ~/.dsh/sessions'),
           field('projcacheRoot', '会话元数据根', '默认 ~/.dsh/storages/session_projcache/sessions'),
           field('digestBudget', '摘要素材上限（字节）', '默认 204800，超了会截断并写明「余下未收录」。'),
