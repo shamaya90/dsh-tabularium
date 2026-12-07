@@ -11,6 +11,22 @@ window.__ModuleLoader__.load({
     const h = React.createElement
     const API = '/api/tabularium'
 
+    // v2.0.2：面板配色全部走宿主（DSH）的设计变量，浅色/深色主题一致。
+    // 这里的回退值只在宿主变量缺失时生效；除本块外，client.js 不再出现固定颜色。
+    const C = {
+      text:   'var(--dsw-alias-label-primary, inherit)',
+      dim:    'var(--dsw-alias-label-secondary, inherit)',
+      faint:  'var(--dsw-alias-label-tertiary, inherit)',
+      border: 'var(--dsw-alias-border-l2, rgba(127,127,127,.25))',
+      borderStrong: 'var(--dsw-alias-border-l3, rgba(127,127,127,.5))',
+      bg:     'var(--dsw-alias-bg-layer-1, transparent)',
+      hover:  'var(--dsw-alias-interactive-bg-hover, rgba(127,127,127,.12))',
+      danger: 'var(--dsw-alias-state-error-primary, #c33)',
+      success:'var(--dsw-alias-state-success-primary, #5a9a5a)',
+      warn:   'var(--dsw-alias-state-warn-primary, #b8860b)',
+      successBg: 'color-mix(in srgb, var(--dsw-alias-state-success-primary, #5a9a5a) 18%, transparent)',
+    }
+
     const jget = async (p) => {
       const res = await fetch(API + p, { credentials: 'same-origin' })
       if (!res.ok) throw new Error('HTTP ' + res.status)
@@ -105,21 +121,21 @@ window.__ModuleLoader__.load({
       return false
     }
 
-    const box = { border: '1px solid rgba(127,127,127,.25)', borderRadius: 8, padding: '10px 12px', marginTop: 10 }
-    const mute = { opacity: 0.7, fontSize: 12 }
+    const box = { border: '1px solid ' + C.border, borderRadius: 8, padding: '10px 12px', marginTop: 10 }
+    const mute = { color: C.dim, fontSize: 12 }
     const CARD = {
       display: 'flex', gap: 8, alignItems: 'flex-start', justifyContent: 'space-between',
-      border: '1px solid rgba(127,127,127,.22)', borderRadius: 8,
-      padding: '8px 10px', marginTop: 6, background: 'rgba(127,127,127,.04)',
+      border: '1px solid ' + C.border, borderRadius: 8,
+      padding: '8px 10px', marginTop: 6, background: C.bg,
     }
-    const LINE = { opacity: 0.55, fontSize: 11, marginBottom: 3 }
+    const LINE = { color: C.faint, fontSize: 11, marginBottom: 3 }
     const TABS_WRAP = { display: 'flex', gap: 6, marginTop: 10, flexWrap: 'wrap' }
     const tabStyle = (on) => ({
       padding: '5px 14px', borderRadius: 7, cursor: 'pointer', fontSize: 13,
-      border: '1px solid ' + (on ? 'rgba(127,127,127,.6)' : 'rgba(127,127,127,.22)'),
-      background: on ? 'rgba(127,127,127,.2)' : 'transparent',
+      border: '1px solid ' + (on ? C.borderStrong : C.border),
+      background: on ? C.hover : 'transparent',
       fontWeight: on ? 600 : 400,
-      color: 'inherit',
+      color: C.text,
     })
 
     const confButtons = (conf, onPick) => h('div', { style: { display: 'flex', gap: 3, flexShrink: 0 } },
@@ -129,10 +145,10 @@ window.__ModuleLoader__.load({
         onClick: () => onPick(lv),
         style: {
           padding: '1px 7px', borderRadius: 999, fontSize: 11, cursor: 'pointer',
-          border: '1px solid ' + (conf === lv ? 'rgba(127,127,127,.75)' : 'rgba(127,127,127,.25)'),
-          background: conf === lv ? 'rgba(127,127,127,.22)' : 'transparent',
+          border: '1px solid ' + (conf === lv ? C.borderStrong : C.border),
+          background: conf === lv ? C.hover : 'transparent',
           fontWeight: conf === lv ? 700 : 400,
-          color: 'inherit',
+          color: C.text,
         },
       }, lv)))
 
@@ -161,6 +177,10 @@ window.__ModuleLoader__.load({
       // v2.0：向量检索开关（默认关；关着时 /search 不带 vector）
       const [vecOn, setVecOn] = React.useState(false)
       const [vecBusy, setVecBusy] = React.useState(false)
+      // v2.0.1：冲突处理（内联二次确认，不依赖 window.confirm）
+      const [cfAsk, setCfAsk] = React.useState('')
+      const [cfBusy, setCfBusy] = React.useState('')
+      const [cfMsg, setCfMsg] = React.useState('')
       const [err, setErr] = React.useState('')
 
       const toggleConflicts = async () => {
@@ -287,7 +307,7 @@ window.__ModuleLoader__.load({
       }
 
       const filesBlock = h('div', { style: box },
-        h('div', { style: { fontWeight: 600, marginBottom: 4 } }, '文件在哪'),
+        h('div', { style: { fontWeight: 600, color: C.text, marginBottom: 4 } }, '文件在哪'),
         files === null
           ? h('div', { style: mute }, '读取中…')
           : (files.length
@@ -323,14 +343,14 @@ window.__ModuleLoader__.load({
       const overview = h('div', null,
         filesBlock,
         h('div', { style: box },
-          h('div', { style: { fontWeight: 600, marginBottom: 6 } }, '一眼看懂'),
+          h('div', { style: { fontWeight: 600, color: C.text, marginBottom: 6 } }, '一眼看懂'),
           HELP.map(([t, d]) => h('div', { key: t, style: { marginBottom: 8 } },
             h('div', { style: { fontSize: 12, opacity: 0.75, marginBottom: 2 } }, t),
             h('div', { style: { fontSize: 13, lineHeight: 1.5 } }, d),
           )),
         ),
         stats ? h('div', { style: box },
-          h('div', { style: { fontWeight: 600, marginBottom: 4 } }, '现在有多少'),
+          h('div', { style: { fontWeight: 600, color: C.text, marginBottom: 4 } }, '现在有多少'),
           h('div', null, '共 ' + stats.total + ' 条 ｜ 有效 ' + stats.active + ' ｜ 已遗忘 ' + (stats.forgotten || 0) + ' ｜ 已覆盖 ' + (stats.superseded || 0)),
           h('div', { style: mute }, '类型：' + Object.entries(stats.byKind || {}).map(([k, v]) => k + ' ' + v).join(' · ')),
           h('div', { style: mute }, '可信度：' + Object.entries(stats.byConf || {}).map(([k, v]) => k + ' ' + v).join(' · ') + ' ｜ 平均清晰度 ' + stats.avgClarity),
@@ -339,8 +359,8 @@ window.__ModuleLoader__.load({
 
       // v0.12.1：条目 + 搜索合成一条流。空着列条目，有字搜全档案
       const inputStyle = {
-        padding: '6px 8px', borderRadius: 6, border: '1px solid rgba(127,127,127,.3)',
-        color: 'inherit', background: 'transparent',
+        padding: '6px 8px', borderRadius: 6, border: '1px solid ' + C.border,
+        color: C.text, background: 'transparent',
       }
       const selectStyle = { ...inputStyle, minWidth: 108 }
 
@@ -358,7 +378,7 @@ window.__ModuleLoader__.load({
             h('div', null, '出处：' + (hit.source || '（无）') + (hit.line ? ' 第 ' + hit.line + ' 行' : '') + (hit.date ? ' · ' + hit.date : '')),
             h('button', {
               onClick: (e) => { if (e && typeof e.stopPropagation === 'function') e.stopPropagation(); copyText(hit.source || '') },
-              style: { marginTop: 4, padding: '2px 8px', borderRadius: 6, fontSize: 11, color: 'inherit' },
+              style: { marginTop: 4, padding: '2px 8px', borderRadius: 6, fontSize: 11, color: C.text },
             }, '复制出处'),
           ) : null,
         )
@@ -370,7 +390,7 @@ window.__ModuleLoader__.load({
             h('span', {
               style: {
                 fontSize: 10, padding: '0 4px', marginRight: 2, borderRadius: 4,
-                border: '1px solid rgba(127,127,127,.4)', opacity: 0.8,
+                border: '1px solid ' + C.borderStrong, opacity: 0.8,
               },
             }, r.tier || '—'),
             ' · 清晰 ' + r.clarity),
@@ -391,25 +411,94 @@ window.__ModuleLoader__.load({
             + (res.hits.vectorUsed ? ' · 向量已参与' : '')),
       ) : null
 
+      const CF_LABEL = { fact_update: '事实更新', preference_change: '偏好变化', contradiction: '疑似矛盾', project_progress: '进度推进' }
+      const CF_ASK = {
+        supersede: '旧卡会标为已覆盖（文本保留，默认搜索看不到），新卡保持有效。',
+        'keep-both': '不改数据，只把这一对记为已忽略，以后不再提示。',
+        'forget-old': '旧卡会标为已遗忘（可恢复），默认搜索不再出现。',
+      }
+      const cfPair = (it) => {
+        const at = Number(it.a && it.a.createdAt) || 0
+        const bt = Number(it.b && it.b.createdAt) || 0
+        return at <= bt ? { old: it.a, new: it.b } : { old: it.b, new: it.a }
+      }
+      const doResolveConflict = async (it, action) => {
+        const key = it.a.id + '|' + it.b.id + '|' + action
+        setCfBusy(key)
+        setCfMsg('')
+        try {
+          const pair = cfPair(it)
+          const r = await postJson('/conflicts/resolve', { oldId: pair.old.id, newId: pair.new.id, action })
+          if (!r.ok) { setCfMsg(r.note || '处理失败'); return }
+          setCfAsk('')
+          setCfMsg(r.note || '已处理')
+          try { setCfData(await jget('/conflicts')) } catch { /* 列表刷新失败不算写失败 */ }
+          refreshStats()
+          reload()
+        } catch (e) {
+          setCfMsg(String(e && e.message ? e.message : e))
+        } finally { setCfBusy('') }
+      }
+
       const conflictCount = stats && stats.conflicts ? Number(stats.conflicts.total || 0) : 0
-      const conflictBox = conflictCount > 0 ? h('div', { style: { ...box, borderColor: 'rgba(200,80,80,.45)', marginTop: 10 } },
+      const conflictBox = conflictCount > 0 ? h('div', { style: { ...box, borderColor: C.danger, marginTop: 10 } },
         h('div', {
-          style: { cursor: 'pointer', color: '#c33', fontSize: 12, textDecoration: 'underline dotted' },
+          style: { cursor: 'pointer', color: C.danger, fontSize: 12, textDecoration: 'underline dotted' },
           onClick: toggleConflicts,
         }, conflictCount + ' 条可能是冲突，点这里看' + (cfOpen ? '  ▴' : '  ▾')),
         cfOpen && cfData ? h('div', { style: { marginTop: 8 } },
+          cfMsg ? h('div', { style: { fontSize: 11, color: /失败|不存在|不能|只能/.test(cfMsg) ? C.danger : C.text, marginBottom: 4 } }, cfMsg) : null,
           (cfData.groups || []).length === 0 ? h('div', { style: mute }, '没有需要处理的冲突。') : null,
           (cfData.groups || []).map((g) => h('div', { key: g.category, style: { marginTop: 6 } },
-            h('div', { style: { fontSize: 12, fontWeight: 600 } }, g.label + '（' + g.items.length + ' 对）'),
-            g.items.map((it, i) => h('div', {
-              key: i,
-              style: { marginTop: 4, paddingLeft: 8, borderLeft: '2px solid rgba(200,80,80,.35)' },
-            },
-              h('div', { style: { ...mute, fontSize: 11 } }, it.a.id + ' ↔ ' + it.b.id + ' · 相似 ' + it.similarity + (it.needs_human ? ' · 需人工确认' : '')),
-              h('div', { style: { fontSize: 12 } }, it.suggestion),
-              h('div', { style: { fontSize: 11, opacity: 0.8, marginTop: 2 } }, 'A：' + it.a.text),
-              h('div', { style: { fontSize: 11, opacity: 0.8 } }, 'B：' + it.b.text),
-            )),
+            h('div', { style: { fontSize: 12, fontWeight: 600, color: C.text } }, g.label + '（' + g.items.length + ' 对）'),
+            g.items.map((it, i) => {
+              const pair = cfPair(it)
+              const cat = it.category || g.category
+              const actions = [
+                { key: 'supersede', label: '用新的覆盖旧的' },
+                { key: 'keep-both', label: '都保留' },
+                { key: 'forget-old', label: '忘掉旧的' },
+              ]
+              return h('div', {
+                key: i,
+                style: { marginTop: 4, paddingLeft: 8, borderLeft: '2px solid ' + C.danger },
+              },
+                h('div', { style: { ...mute, fontSize: 11 } },
+                  it.a.id + ' ↔ ' + it.b.id + ' · 相似 ' + it.similarity
+                    + ' · ' + (CF_LABEL[cat] || cat || '冲突')
+                    + (it.needs_human || cat === 'contradiction' ? ' · 建议先自己看一眼' : '')),
+                h('div', { style: { fontSize: 12 } }, it.suggestion),
+                h('div', { style: { fontSize: 11, opacity: 0.8, marginTop: 2 } }, 'A：' + it.a.text),
+                h('div', { style: { fontSize: 11, opacity: 0.8 } }, 'B：' + it.b.text),
+                h('div', { style: { display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap' } },
+                  actions.map((a) => {
+                    const key = it.a.id + '|' + it.b.id + '|' + a.key
+                    return h('button', {
+                      key: a.key,
+                      disabled: Boolean(cfBusy),
+                      style: { padding: '2px 8px', borderRadius: 6, fontSize: 11, color: C.text },
+                      onClick: () => { setCfMsg(''); setCfAsk(key) },
+                    }, a.label)
+                  })),
+                cfAsk === it.a.id + '|' + it.b.id + '|supersede' || cfAsk === it.a.id + '|' + it.b.id + '|keep-both' || cfAsk === it.a.id + '|' + it.b.id + '|forget-old'
+                  ? (() => {
+                    const action = cfAsk.split('|').pop()
+                    return h('div', { style: { marginTop: 6, padding: 6, border: '1px dashed ' + C.danger, borderRadius: 6 } },
+                      h('div', { style: { fontSize: 11 } }, CF_ASK[action] + ' 旧：' + pair.old.id.slice(0, 8) + ' → 新：' + pair.new.id.slice(0, 8)),
+                      h('div', { style: { display: 'flex', gap: 6, marginTop: 4 } },
+                        h('button', {
+                          disabled: Boolean(cfBusy),
+                          style: { padding: '2px 8px', borderRadius: 6, fontSize: 11, color: C.danger },
+                          onClick: () => doResolveConflict(it, action),
+                        }, cfBusy ? '处理中…' : '确认执行'),
+                        h('button', {
+                          disabled: Boolean(cfBusy),
+                          style: { padding: '2px 8px', borderRadius: 6, fontSize: 11, color: C.text },
+                          onClick: () => setCfAsk(''),
+                        }, '取消')))
+                  })() : null,
+              )
+            }),
           )),
         ) : null,
       ) : null
@@ -463,7 +552,7 @@ window.__ModuleLoader__.load({
             }),
             '含旧记忆',
           ]),
-          h('button', { onClick: doSearch, style: { padding: '6px 14px', borderRadius: 6, color: 'inherit' } }, '搜'),
+          h('button', { onClick: doSearch, style: { padding: '6px 14px', borderRadius: 6, color: C.text } }, '搜'),
         ),
         q.trim() ? h('div', { style: { display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' } },
           SCOPES.map((s) => h('button', {
@@ -553,6 +642,9 @@ window.__ModuleLoader__.load({
             autoTidyOn: Boolean(stg && stg.autoTidyOn),
             autoTidyPercent: stg && stg.autoTidyPercent,
             autoTidyCooldownMin: stg && stg.autoTidyCooldownMin,
+            autoTidyByVolume: Boolean(stg && stg.autoTidyByVolume),
+            autoTidyMinMB: stg && stg.autoTidyMinMB,
+            autoTidyMinTurns: stg && stg.autoTidyMinTurns,
             autoTidyNewSession: Boolean(stg && stg.autoTidyNewSession),
             autoTidyEffort: (stg && stg.autoTidyEffort) || 'low',
             autoTidyProvider: (stg && stg.autoTidyProvider) || '',
@@ -599,7 +691,7 @@ window.__ModuleLoader__.load({
         h('input', {
           value: (stg && stg[key]) || '',
           onChange: (e) => patchStg(key, e.target.value),
-          style: { width: '100%', boxSizing: 'border-box', padding: '6px 8px', borderRadius: 6, border: '1px solid rgba(127,127,127,.3)', color: 'inherit', background: 'transparent' },
+          style: { width: '100%', boxSizing: 'border-box', padding: '6px 8px', borderRadius: 6, border: '1px solid ' + C.border, color: C.text, background: 'transparent' },
         }),
         hint ? h('div', { style: { ...mute, fontSize: 11, marginTop: 2 } }, hint) : null,
       )
@@ -612,7 +704,7 @@ window.__ModuleLoader__.load({
           max: max,
           value: (stg && stg[key] != null) ? stg[key] : '',
           onChange: (e) => patchStg(key, e.target.value),
-          style: { width: '100%', boxSizing: 'border-box', padding: '6px 8px', borderRadius: 6, border: '1px solid rgba(127,127,127,.3)', color: 'inherit', background: 'transparent' },
+          style: { width: '100%', boxSizing: 'border-box', padding: '6px 8px', borderRadius: 6, border: '1px solid ' + C.border, color: C.text, background: 'transparent' },
         }),
         hint ? h('div', { style: { ...mute, fontSize: 11, marginTop: 2 } }, hint) : null,
       )
@@ -626,6 +718,7 @@ window.__ModuleLoader__.load({
         'task-in-progress': '有大任务在跑，等你确认',
         cooldown: '冷却中',
         'no-context-window': '读不到占用',
+        volume: '按体积触发',
       }
       // v0.10.0：保留会话多选（可展开）；数据来自只读 /sessions
       const keepBlock = () => h('div', { style: { marginTop: 10 } },
@@ -633,25 +726,25 @@ window.__ModuleLoader__.load({
           onClick: toggleKeep,
           style: {
             display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer',
-            padding: '6px 8px', borderRadius: 6, border: '1px solid rgba(127,127,127,.3)',
+            padding: '6px 8px', borderRadius: 6, border: '1px solid ' + C.border,
           },
         },
-          h('div', { style: { fontSize: 13, fontWeight: 600 } }, (keepOpen ? '▾ ' : '▸ ') + '保留会话（勾选的不动）'),
+          h('div', { style: { fontSize: 13, fontWeight: 600, color: C.text } }, (keepOpen ? '▾ ' : '▸ ') + '保留会话（勾选的不动）'),
           h('div', { style: { ...mute, fontSize: 12 } }, '已选 ' + keepIds.length + ' 个'),
         ),
         h('div', { style: { ...mute, fontSize: 11, marginTop: 4 } },
           '勾选的会话不会被整理；开了「整理除整理会话外的所有会话」时，没勾的都会进归档和删除清单，包括当前会话。'),
         keepOpen ? h('div', {
-          style: { marginTop: 6, border: '1px solid rgba(127,127,127,.22)', borderRadius: 6, maxHeight: 260, overflowY: 'auto' },
+          style: { marginTop: 6, border: '1px solid ' + C.border, borderRadius: 6, maxHeight: 260, overflowY: 'auto' },
         },
-          keepErr ? h('div', { style: { color: '#c33', fontSize: 12, padding: '6px 8px' } }, keepErr) : null,
+          keepErr ? h('div', { style: { color: C.danger, fontSize: 12, padding: '6px 8px' } }, keepErr) : null,
           keepList === null ? h('div', { style: { ...mute, padding: 8 } }, '读取会话列表…')
             : keepList.length === 0 ? h('div', { style: { ...mute, padding: 8 } }, '没扫到会话目录。')
               : keepList.map((s) => h('label', {
                 key: s.id,
                 style: {
                   display: 'flex', gap: 8, alignItems: 'flex-start', padding: '6px 8px',
-                  borderBottom: '1px solid rgba(127,127,127,.12)', cursor: 'pointer',
+                  borderBottom: '1px solid ' + C.border, cursor: 'pointer',
                 },
               },
                 h('input', { type: 'checkbox', checked: keepIds.includes(s.id), onChange: () => toggleKeepId(s.id) }),
@@ -682,7 +775,7 @@ window.__ModuleLoader__.load({
         const effortOptions = known.includes(effort) ? known : [...known, effort]
         const inputStyle = {
           flex: '1 1 180px', minWidth: 140, boxSizing: 'border-box', padding: '6px 8px', borderRadius: 6,
-          border: '1px solid rgba(127,127,127,.3)', color: 'inherit', background: 'transparent',
+          border: '1px solid ' + C.border, color: C.text, background: 'transparent',
         }
         const effortSelect = h('select', {
           value: effort,
@@ -745,8 +838,8 @@ window.__ModuleLoader__.load({
       const classChip = (cls) => h('span', {
         style: {
           padding: '1px 7px', borderRadius: 999, fontSize: 11, marginRight: 6,
-          border: '1px solid rgba(127,127,127,.3)',
-          background: cls === '保留' ? 'rgba(90,160,90,.18)' : cls === '空会话' ? 'rgba(127,127,127,.12)' : 'transparent',
+          border: '1px solid ' + C.border,
+          background: cls === '保留' ? C.successBg : cls === '空会话' ? C.hover : 'transparent',
         },
       }, cls)
 
@@ -773,12 +866,12 @@ window.__ModuleLoader__.load({
       }
 
       const actionLines = (r) => h('div', { style: { marginTop: 8 } },
-        h('div', { style: { fontSize: 12, fontWeight: 600 } }, summaryLine(r, r.dryRun)),
+        h('div', { style: { fontSize: 12, fontWeight: 600, color: C.text } }, summaryLine(r, r.dryRun)),
         (r.actions || []).map((a, i) => h('div', {
           key: i,
           style: {
             fontFamily: 'ui-monospace, Consolas, monospace', fontSize: 11, lineHeight: 1.5,
-            wordBreak: 'break-all', marginTop: 3, color: a.ok ? 'inherit' : '#c33',
+            wordBreak: 'break-all', marginTop: 3, color: a.ok ? C.text : C.danger,
           },
         },
           (a.ok ? '✓ ' : '✗ ') + a.kind + ' · ' + a.path,
@@ -829,13 +922,13 @@ window.__ModuleLoader__.load({
       }
 
       const restoreLines = (r) => h('div', { style: { marginTop: 8 } },
-        h('div', { style: { fontSize: 12, fontWeight: 600 } },
+        h('div', { style: { fontSize: 12, fontWeight: 600, color: C.text } },
           r.dryRun ? '预演（confirm 不是「恢复」）：没有动' : (r.ok ? '还原完成' : '还原失败')),
         (r.actions || []).map((a, i) => h('div', {
           key: i,
           style: {
             fontFamily: 'ui-monospace, Consolas, monospace', fontSize: 11, lineHeight: 1.5,
-            wordBreak: 'break-all', marginTop: 3, color: a.ok ? 'inherit' : '#c33',
+            wordBreak: 'break-all', marginTop: 3, color: a.ok ? C.text : C.danger,
           },
         },
           (a.ok ? '✓ ' : '✗ ') + a.kind + ' · ' + a.path,
@@ -845,10 +938,10 @@ window.__ModuleLoader__.load({
 
       const quarantineBox = h('div', { style: box },
         h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'space-between' } },
-          h('div', { style: { fontWeight: 600 } }, '隔离区 · v0.7 还原'),
+          h('div', { style: { fontWeight: 600, color: C.dim } }, '隔离区 · v0.7 还原'),
           h('button', {
             onClick: () => loadQuarantine(),
-            style: { padding: '3px 10px', borderRadius: 6, color: 'inherit', fontSize: 12 },
+            style: { padding: '3px 10px', borderRadius: 6, color: C.text, fontSize: 12 },
           }, '刷新'),
         ),
         h('div', { style: { ...mute, marginTop: 4 } },
@@ -857,7 +950,7 @@ window.__ModuleLoader__.load({
         qb === null ? h('div', { style: mute }, '读取中…')
           : qb.length === 0 ? h('div', { style: mute }, '隔离区是空的。')
             : qb.map((b) => h('div', { key: b.stamp, style: { marginTop: 10 } },
-              h('div', { style: { fontSize: 12, fontWeight: 600 } },
+              h('div', { style: { fontSize: 12, fontWeight: 600, color: C.text } },
                 b.stamp + ' ｜ ' + b.sessions.length + ' 个会话 / ' + bytesText(b.bytes)),
               b.sessions.map((s) => h('div', { key: s.id, style: CARD },
                 h('div', { style: { flex: 1, minWidth: 0 } },
@@ -868,19 +961,19 @@ window.__ModuleLoader__.load({
                   onClick: () => restoreOne(b.stamp, s.id),
                   disabled: qBusy === b.stamp + '/' + s.id,
                   style: {
-                    flexShrink: 0, padding: '3px 10px', borderRadius: 6, fontSize: 12, color: 'inherit',
+                    flexShrink: 0, padding: '3px 10px', borderRadius: 6, fontSize: 12, color: C.text,
                   },
                 }, qBusy === b.stamp + '/' + s.id ? '还原中…'
                   : qConfirm === b.stamp + '/' + s.id ? '再点一次确认' : '还原'),
               )),
             )),
-        qErr ? h('div', { style: { color: '#c33', marginTop: 8, fontSize: 12 } }, qErr) : null,
+        qErr ? h('div', { style: { color: C.danger, marginTop: 8, fontSize: 12 } }, qErr) : null,
         qRes ? restoreLines(qRes) : null,
       )
 
       const archive = h('div', null,
         h('div', { style: box },
-          h('div', { style: { fontWeight: 600, marginBottom: 6 } }, '整理是什么'),
+          h('div', { style: { fontWeight: 600, color: C.text, marginBottom: 6 } }, '整理是什么'),
           h('div', { style: { fontSize: 13, lineHeight: 1.55 } },
             '把已经结束的会话压成档案：原文事件流、可读转写、写摘要用的素材，再从会话列表里清掉。'),
           h('div', { style: { fontSize: 13, lineHeight: 1.55, marginTop: 4 } },
@@ -895,7 +988,7 @@ window.__ModuleLoader__.load({
             '设置存在记忆根的 整理设置.json；清单在 .work\\plan-*.json；归档产物在 原文\\ 和 .work\\。'),
         ),
         stg ? h('div', { style: box },
-          h('div', { style: { fontWeight: 600, marginBottom: 2 } }, '设置'),
+          h('div', { style: { fontWeight: 600, color: C.text, marginBottom: 2 } }, '设置'),
           keepBlock(),
           h('label', { style: { display: 'flex', gap: 6, alignItems: 'center', marginTop: 10, fontSize: 13, cursor: 'pointer' } },
             h('input', {
@@ -910,15 +1003,15 @@ window.__ModuleLoader__.load({
           field('projcacheRoot', '会话元数据根', '默认 ~/.dsh/storages/session_projcache/sessions'),
           field('digestBudget', '摘要素材上限（字节）', '默认 204800，超了会截断并写明「余下未收录」。'),
           h('div', { style: { display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' } },
-            h('button', { onClick: saveStg, disabled: busy === 'save', style: { padding: '6px 14px', borderRadius: 6, color: 'inherit' } },
+            h('button', { onClick: saveStg, disabled: busy === 'save', style: { padding: '6px 14px', borderRadius: 6, color: C.text } },
               busy === 'save' ? '保存中…' : '保存设置'),
-            h('button', { onClick: scan, disabled: busy === 'scan', style: { padding: '6px 14px', borderRadius: 6, color: 'inherit' } },
+            h('button', { onClick: scan, disabled: busy === 'scan', style: { padding: '6px 14px', borderRadius: 6, color: C.text } },
               busy === 'scan' ? '扫描中…' : '扫描会话'),
           ),
           h('div', { style: { ...mute, fontSize: 11, marginTop: 6 } }, '文件：' + (stg.file || '') + (stg.exists ? '' : '（还没建，保存后生成）')),
         ) : h('div', { style: mute }, '读取设置中…'),
         stg ? h('div', { style: box },
-          h('div', { style: { fontWeight: 600, marginBottom: 2 } }, '自动整理 · v0.10'),
+          h('div', { style: { fontWeight: 600, color: C.dim, marginBottom: 2 } }, '自动整理 · v0.10'),
           h('div', { style: { ...mute, lineHeight: 1.55 } },
             '每 60 秒看一次根会话的上下文占用：到阈值就排一条「做一次记忆整理」的提示词，不自动删任何东西。'
             + '比例 = pressureTokens / contextWindow，缺 pressureTokens 时退到 surfaceTokens；缺 contextWindow 的会话跳过。'),
@@ -947,20 +1040,31 @@ window.__ModuleLoader__.load({
             numField('autoTidyPercent', '阈值（%）', 1, 99, '默认 85；到 85% 就排，刚好等于也算到。'),
             numField('autoTidyCooldownMin', '冷却（分钟）', 5, 1440, '同一个会话两次触发至少隔这么久，默认 180。'),
           ),
+          h('label', { style: { display: 'flex', gap: 6, alignItems: 'center', marginTop: 8, fontSize: 13, cursor: 'pointer' } },
+            h('input', {
+              type: 'checkbox',
+              checked: stg.autoTidyByVolume !== false,
+              onChange: (e) => patchStg('autoTidyByVolume', e.target.checked),
+            }),
+            '按日志体积也触发（压缩后占比低、但日志很大时）'),
+          h('div', { style: { display: 'flex', gap: 10, flexWrap: 'wrap' } },
+            numField('autoTidyMinMB', '日志 ≥（MB）', 1, 10240, '默认 20；压缩后大小，刚好等于也算到。'),
+            numField('autoTidyMinTurns', '轮数 ≥（轮）', 1, 100000, '默认 300；刚好等于也算到。'),
+          ),
           modelField(),
           h('div', { style: { display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' } },
-            h('button', { onClick: saveStg, disabled: busy === 'save', style: { padding: '6px 14px', borderRadius: 6, color: 'inherit' } },
+            h('button', { onClick: saveStg, disabled: busy === 'save', style: { padding: '6px 14px', borderRadius: 6, color: C.text } },
               busy === 'save' ? '保存中…' : '保存自动整理'),
           ),
           h('div', { style: { ...mute, fontSize: 11, marginTop: 6 } },
             '保存后下一轮巡检就按新值跑，不用重启。冷却只记在进程里，重启后会从零算。'),
           // ── v0.9.1：每个会话现在能不能整理 ──
-          h('div', { style: { marginTop: 12, paddingTop: 10, borderTop: '1px solid rgba(127,127,127,.2)' } },
+          h('div', { style: { marginTop: 12, paddingTop: 10, borderTop: '1px solid ' + C.border } },
             h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'space-between' } },
-              h('div', { style: { fontSize: 12, fontWeight: 600 } }, '每个会话现在能不能整理'),
+              h('div', { style: { fontSize: 12, fontWeight: 600, color: C.text } }, '每个会话现在能不能整理'),
               h('button', {
                 onClick: () => loadTidy(),
-                style: { padding: '3px 10px', borderRadius: 6, color: 'inherit', fontSize: 12 },
+                style: { padding: '3px 10px', borderRadius: 6, color: C.text, fontSize: 12 },
               }, '刷新'),
             ),
             tidy === null ? h('div', { style: { ...mute, marginTop: 4 } }, '读取中…（插件刚起来要先巡检一轮）')
@@ -973,6 +1077,9 @@ window.__ModuleLoader__.load({
                       + ' ｜ ' + (s.canTidy
                         ? '能不能整理：可以'
                         : '能不能整理：不行（' + (REASON_TEXT[s.reason] || s.reason || '未知') + '）')
+                      + (s.logBytes > 0 ? ' ｜ 日志 ' + (s.logBytes / 1024 / 1024).toFixed(1) + ' MB' : '')
+                      + (s.turns > 0 ? ' ｜ ' + s.turns + ' 轮' : '')
+                      + (s.volumeTrigger ? ' ｜ 按体积触发' + (s.volumeWhy ? '（' + s.volumeWhy + '）' : '') : '')
                       + (s.busy ? ' ｜ 会话在跑（仅供参考）' : '')
                       + (s.busyKnown === false ? ' ｜ 忙闲未知（仅供参考）' : '')
                       + (s.task ? ' ｜ 大任务在跑（等你确认）' : ''),
@@ -981,7 +1088,7 @@ window.__ModuleLoader__.load({
           ),
         ) : null,
         plan ? h('div', { style: box },
-          h('div', { style: { fontWeight: 600, marginBottom: 6 } },
+          h('div', { style: { fontWeight: 600, color: C.text, marginBottom: 6 } },
             '清单 ｜ 共 ' + plan.plan.counts.total + ' 个会话，日志合计 ' + bytesText(plan.plan.counts.bytes)),
           (plan.plan.sessions || []).map((r) => h('div', { key: r.id, style: { ...CARD, marginTop: 6 } },
             h('div', { style: { flex: 1, minWidth: 0 } },
@@ -998,14 +1105,14 @@ window.__ModuleLoader__.load({
                 h('button', {
                   onClick: () => archiveOne(r.id),
                   disabled: busy === r.id,
-                  style: { padding: '3px 10px', borderRadius: 6, color: 'inherit', fontSize: 12 },
+                  style: { padding: '3px 10px', borderRadius: 6, color: C.text, fontSize: 12 },
                 }, busy === r.id ? '归档中…' : '归档'),
               ),
           )),
           h('div', { style: { ...mute, fontSize: 11, marginTop: 6 } }, '清单文件：' + plan.planPath),
         ) : null,
-        h('div', { style: { ...box, borderColor: 'rgba(200,80,80,.55)' } },
-          h('div', { style: { fontWeight: 600, marginBottom: 4 } }, '危险区 · v0.6 删除与引用清理'),
+        h('div', { style: { ...box, borderColor: C.danger } },
+          h('div', { style: { fontWeight: 600, color: C.dim, marginBottom: 4 } }, '危险区 · v0.6 删除与引用清理'),
           h('div', { style: mute },
             '「执行」会把勾选的会话目录和 projcache 整体移进 记忆根的 _quarantine\\<时间戳>\\（不是硬删），'
             + '再把 workspace.json / schedule.json / 五个插件配置里的旧引用改到「保留会话」。'
@@ -1019,7 +1126,7 @@ window.__ModuleLoader__.load({
             }),
             h('span', null,
               '整理完自动把会话移进隔离区（不再等我说「删」）',
-              h('div', { style: { color: '#c33', fontSize: 11, lineHeight: 1.5, marginTop: 2 } },
+              h('div', { style: { color: C.danger, fontSize: 11, lineHeight: 1.5, marginTop: 2 } },
                 '归档仍在，但会话会立刻从列表消失；要找回得去隔离区还原。'))),
           h('div', { style: { marginTop: 8, fontSize: 12 } },
             '已选 ' + sel.length + ' 个：' + (sel.length ? sel.join('、') : '（先在清单里勾；「保留」永远不会被勾）')),
@@ -1029,7 +1136,7 @@ window.__ModuleLoader__.load({
             onChange: (e) => { setTyped(e.target.value); setDryRes(null) },
             style: {
               width: '100%', boxSizing: 'border-box', marginTop: 8, padding: '6px 8px', borderRadius: 6,
-              border: '1px solid rgba(200,80,80,.5)', color: 'inherit', background: 'transparent',
+              border: '1px solid ' + C.danger, color: C.text, background: 'transparent',
             },
           }),
           h('label', { style: { display: 'flex', gap: 6, alignItems: 'center', marginTop: 8, fontSize: 12 } },
@@ -1043,14 +1150,14 @@ window.__ModuleLoader__.load({
             h('button', {
               onClick: () => runApply(false),
               disabled: !canRun || busy === 'dry' || busy === 'apply',
-              style: { padding: '6px 14px', borderRadius: 6, color: 'inherit', opacity: canRun ? 1 : 0.45 },
+              style: { padding: '6px 14px', borderRadius: 6, color: C.text, opacity: canRun ? 1 : 0.45 },
             }, busy === 'dry' ? '预演中…' : '预演（只算不动）'),
             h('button', {
               onClick: () => runApply(true),
               disabled: !canExec || busy === 'dry' || busy === 'apply',
               style: {
-                padding: '6px 14px', borderRadius: 6, color: '#c33',
-                borderColor: 'rgba(200,80,80,.6)', opacity: canExec ? 1 : 0.4,
+                padding: '6px 14px', borderRadius: 6, color: C.danger,
+                borderColor: C.danger, opacity: canExec ? 1 : 0.4,
               },
             }, busy === 'apply' ? '执行中…' : '执行（真的移走 / 改引用）')),
           h('div', { style: { ...mute, fontSize: 11, marginTop: 6 } },
@@ -1061,18 +1168,18 @@ window.__ModuleLoader__.load({
         quarantineBox,
       )
 
-      return h('div', null,
-        h('div', { style: { fontWeight: 600 } }, '记忆'),
+      return h('div', { style: { color: C.text } },
+        h('div', { style: { fontWeight: 600, color: C.text } }, '记忆'),
         h('div', { style: mute }, '条目和搜索结果上点 A/B/C 可改可信度；其余只读，文件仍是真相源。搜索框空着列条目，敲字切成全档案搜索。'),
         h('div', { style: TABS_WRAP },
           TABS.map((t) => h('button', { key: t, onClick: () => setTab(t), style: tabStyle(tab === t) }, t)),
         ),
-        err ? h('div', { style: { color: '#c33', marginTop: 8 } }, err) : null,
+        err ? h('div', { style: { color: C.danger, marginTop: 8 } }, err) : null,
         tab === '概览' ? overview : null,
         tab === '条目' ? entriesTab : null,
         tab === '整理' ? archive : null,
-        tab === '整理' && arErr ? h('div', { style: { color: '#c33', marginTop: 8 } }, arErr) : null,
-        tab === '整理' && arMsg ? h('div', { style: { color: '#3a7', marginTop: 8 } }, arMsg) : null,
+        tab === '整理' && arErr ? h('div', { style: { color: C.danger, marginTop: 8 } }, arErr) : null,
+        tab === '整理' && arMsg ? h('div', { style: { color: C.success, marginTop: 8 } }, arMsg) : null,
       )
     }
 

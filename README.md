@@ -44,8 +44,8 @@ DeepSeek Harness 的本地长期记忆插件：记忆就是一堆能直接打开
 ```bash
 git clone https://github.com/<org>/dsh-tabularium.git
 cd dsh-tabularium
-node --test                 # 272 项；全在 %TEMP% 的假 home 里跑，不碰真实记忆
-node scripts/scenarios.mjs  # 九组真实场景（tmpdir）
+node --test                 # 289 项；全在 %TEMP% 的假 home 里跑，不碰真实记忆
+node scripts/scenarios.mjs  # 十一组真实场景（tmpdir）
 node scripts/eval-recall.mjs --vector  # 15 条评测，基线 vs 向量（tmpdir）
 node test/client.smoke.mjs  # 客户端模块冒烟
 ```
@@ -54,6 +54,28 @@ node test/client.smoke.mjs  # 客户端模块冒烟
 - 本地调试用 `pnpm add file:<仓库路径>` 装进 profile，改完重启 DSH 生效。
 - `cordis.patch.yml` 的 `dsh.bundle.patch` 是相对路径（`./cordis.patch.yml`），npm 安装和 `file:` 安装都成立。
 - `scripts/probe-*.mjs` 是本机调试用的小工具（读已装的 DSH 或 projcache），不参与测试、也不发布。
+
+## v2.0.3 自动整理按体积触发（2026-12-07）
+
+- 病根：占比用 `pressureTokens`，压缩完掉回 20%，大日志会话永远到不了 85%。
+- 设置（`整理设置.json`）：`autoTidyByVolume`（默认 `true`）、`autoTidyMinMB`（默认 `20`）、`autoTidyMinTurns`（默认 `300`）。
+- 两条任一满足就触发：占比 ≥ `autoTidyPercent`；或日志 ≥ `autoTidyMinMB` MB；或轮数 ≥ `autoTidyMinTurns`。体积开关关掉就不参与。冷却仍然共用。
+- 状态里每会话多 `logBytes / turns / volumeTrigger / volumeWhy`，`reason=volume`；文字写「按体积触发（日志 24.0 MB ≥ 20 MB）」。
+- 面板「自动整理」阈值下加开关和两个输入框。
+
+## v2.0.2 面板配色跟随主题（2026-12-07）
+
+- 面板配色全部走 DSH 的设计变量（`--dsw-alias-label-*` / `border-*` / `state-error-*` / `state-success-*`），浅色和深色主题下与宿主 UI 一致；调色板之外不再有写死的颜色（静态测试守住）。
+- 标题显式用主文本色；次要说明 / 更淡提示用二级 / 三级文本色；错误 / 成功 / 危险边框走状态色。
+
+## v2.0.1 面板里直接处理冲突（2026-12-07）
+
+- 接口 `POST /api/tabularium/conflicts/resolve`，body `{oldId, newId, action}`：
+  - `supersede`：和 `mem_supersede` 同一条写入路径（锁 + 原子写 + 备份 + history），旧卡标 superseded。
+  - `keep-both`：不动数据，只追加 `.work/conflict-dismissed.jsonl`；`/conflicts` 和 `mem_conflicts` 以后默认跳过这一对。
+  - `forget-old`：和 `mem_forget` 同一条路径（旧卡 forgotten，可 restore）。
+- 校验 action 白名单、两个 id 都存在且都是 active；返回 `{ok, note, category}`，非法请求 400，写失败原样返回 note。
+- 面板条目页的冲突条目加三个按钮：**用新的覆盖旧的** / **都保留** / **忘掉旧的**，点一下先出内联确认（写清后果），矛盾类额外提示「建议先自己看一眼」；成功后刷新统计与冲突列表。
 
 ## v2.0.0 向量检索（可选，默认关）（2026-12-07）
 
@@ -708,7 +730,7 @@ dsh plugin --profile desktop add dsh-tabularium
 ## 验收（自己跑）
 
 ```powershell
-node --test                        # 272 项全过：v0.8 的 7 个纯判定 + 4 个设置键 + 5 个读占用 + 6 个巡检 + 1 个状态工具 + 1 个日志滚动 + 3 个接口用例，v0.9 的 14 个新开会话用例，v0.9.1/0.9.4 的 16 个判定/忙闲/整理占用用例（忙闲只展示、不拦触发），v0.9.2/0.9.3 的 9 个范围/提示词用例 + 5 个 apply keep 覆盖用例，v0.9.5 的 14 个大任务信号用例，v0.10.0 的 13 个多保留会话用例 + 2 个接口用例 + 1 个面板展开冒烟，v0.11.0/0.12.0 的 18 个模型选择/探测/efforts 用例，v1.0.0 的 5 个空环境首次安装用例 + v1.0.1 的 /overview 与面板用例 + v1.0.5 的 10 个安全用例（空 keep 拒绝、受保护会话、id 扩宽与碰撞、跨盘校验、YAML 校验）+ v1.0.6 的 5 个自动保护开关用例，加原有的隔离区/归档/删除/写入/检索/注入
+node --test                        # 289 项全过：v0.8 的 7 个纯判定 + 4 个设置键 + 5 个读占用 + 6 个巡检 + 1 个状态工具 + 1 个日志滚动 + 3 个接口用例，v0.9 的 14 个新开会话用例，v0.9.1/0.9.4 的 16 个判定/忙闲/整理占用用例（忙闲只展示、不拦触发），v0.9.2/0.9.3 的 9 个范围/提示词用例 + 5 个 apply keep 覆盖用例，v0.9.5 的 14 个大任务信号用例，v0.10.0 的 13 个多保留会话用例 + 2 个接口用例 + 1 个面板展开冒烟，v0.11.0/0.12.0 的 18 个模型选择/探测/efforts 用例，v1.0.0 的 5 个空环境首次安装用例 + v1.0.1 的 /overview 与面板用例 + v1.0.5 的 10 个安全用例（空 keep 拒绝、受保护会话、id 扩宽与碰撞、跨盘校验、YAML 校验）+ v1.0.6 的 5 个自动保护开关用例，加原有的隔离区/归档/删除/写入/检索/注入
 node scripts/probe-pressure.mjs    # 只读：从 session_projcache 打一份真实的 contextPressure 快照
 node scripts/probe-agents.mjs      # 只读：从本机 DSH（asar / checkout）打出 agents.create 的真实签名与返回形状
 node test/selftest-quarantine.mjs  # 假 home：造两批隔离区 → 列表 → 还原一个 → 再列表，打印树和动作

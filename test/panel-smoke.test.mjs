@@ -29,6 +29,9 @@ const SETTINGS = {
   autoProtectCurrent: true,
   autoQuarantineArchived: false,
   vectorSearch: false,
+  autoTidyByVolume: true,
+  autoTidyMinMB: 20,
+  autoTidyMinTurns: 300,
   file: 'C:\\fake\\整理设置.json',
   exists: true,
 }
@@ -65,12 +68,13 @@ function makeFetch() {
   const calls = []
   const fetch = async (url, opts) => {
     const u = String(url)
-    calls.push({ u, method: (opts && opts.method) || 'GET' })
+    calls.push({ u, method: (opts && opts.method) || 'GET', body: opts && opts.body ? JSON.parse(opts.body) : undefined })
     const reply = (v) => ({ ok: true, status: 200, json: async () => v })
     if (u.includes('/tabularium/overview')) return reply(OVERVIEW)
     if (u.includes('/tabularium/entries')) return reply({ ok: true, rows: ENTRIES, total: ENTRIES.length })
     if (u.includes('/tabularium/search')) return reply({ ok: true, hits: HITS, truncated: true, remaining: 4, used: 900 })
     if (u.includes('/stats')) return reply({ ok: true, total: 2, active: 2, forgotten: 0, superseded: 0, byKind: { 偏好: 1, 事件: 1 }, byConf: { A: 1, B: 1 }, avgClarity: 0.7, conflicts: { total: 2, byCategory: { fact_update: 2 } } })
+    if (u.includes('/conflicts/resolve')) return reply({ ok: true, note: '已用新的覆盖旧的（supersede）', category: 'fact_update' })
     if (u.includes('/tabularium/conflicts')) {
       return reply({
         ok: true,
@@ -86,6 +90,17 @@ function makeFetch() {
             suggestion: '建议用新的覆盖旧的（supersede），历史保留',
             needs_human: false,
             reason: '同一实体',
+          }],
+        }, {
+          category: 'contradiction',
+          label: '疑似矛盾',
+          items: [{
+            a: { id: 'c-1', text: '服务器上可以跑 Docker', kind: '知识' },
+            b: { id: 'c-2', text: '服务器上不可以跑 Docker', kind: '知识' },
+            similarity: 0.9,
+            suggestion: '疑似矛盾（否定词相反）：先人工确认，别自动覆盖',
+            needs_human: true,
+            reason: '否定词相反',
           }],
         }],
       })
@@ -240,6 +255,10 @@ test('保留会话：折叠行显示已选数量，点开能渲染会话列表�
   // v1.0.6：自动保护当前会话的勾选 + 风险说明
   assert.match(text, /自动保护正在运行的会话（关掉后可以删自己所在的会话）/)
   assert.match(text, /风险自负/)
+  // v2.0.3：体积触发开关 + 两个阈值输入
+  assert.match(text, /按日志体积也触发/)
+  assert.match(text, /日志 ≥（MB）/)
+  assert.match(text, /轮数 ≥（轮）/)
   // v1.1.1：危险区自动隔离的勾选 + 红字后果
   assert.match(text, /整理完自动把会话移进隔离区（不再等我说「删」）/)
   assert.match(text, /归档仍在，但会话会立刻从列表消失；要找回得去隔离区还原/)
@@ -457,6 +476,42 @@ test('v2.0：条目页向量检索勾选，默认关，点开写设置', async (
   const label2 = find(el, (n) => n.type === 'label' && textOf(n).includes('向量检索（本地，默认关）'))[0]
   const box2 = find(label2, (n) => n.type === 'input' && n.props.type === 'checkbox')[0]
   assert.equal(box2.props.checked, true, '点开要变勾上')
+})
+
+test('v2.0.1：冲突条目三个按钮，内联确认后走 /conflicts/resolve', async () => {
+  const { Panel, settle, calls } = boot()
+  let el = await settle(Panel)
+  const tab = find(el, (n) => typeof n.props.onClick === 'function' && textOf(n).trim() === '条目')[0]
+  tab.props.onClick({ type: 'click' })
+  el = await settle(Panel)
+  const hint = find(el, (n) => typeof n.props.onClick === 'function' && textOf(n).includes('条可能是冲突'))[0]
+  assert.ok(hint, '要先有冲突提示')
+  hint.props.onClick({ type: 'click' })
+  el = await settle(Panel)
+
+  const text = textOf(el)
+  assert.match(text, /用新的覆盖旧的/)
+  assert.match(text, /都保留/)
+  assert.match(text, /忘掉旧的/)
+  assert.match(text, /事实更新/)
+  assert.match(text, /建议先自己看一眼/)
+
+  const overwrite = find(el, (n) => typeof n.props.onClick === 'function' && textOf(n).trim() === '用新的覆盖旧的')[0]
+  assert.ok(overwrite, '要有覆盖按钮')
+  overwrite.props.onClick({ type: 'click' })
+  el = await settle(Panel)
+  assert.match(textOf(el), /旧卡会标为已覆盖/, '要先弹确认文案')
+
+  const yes = find(el, (n) => typeof n.props.onClick === 'function' && textOf(n).trim() === '确认执行')[0]
+  assert.ok(yes, '要有确认执行')
+  yes.props.onClick({ type: 'click' })
+  el = await settle(Panel)
+  const posted = calls.find((c) => c.method === 'POST' && c.u.includes('/conflicts/resolve'))
+  assert.ok(posted, '要发 resolve 请求')
+  assert.equal(posted.body.action, 'supersede')
+  assert.equal(posted.body.oldId, 'm-1')
+  assert.equal(posted.body.newId, 'm-2')
+  assert.match(textOf(el), /已用新的覆盖旧的/)
 })
 
 test('v1.0.1：概览「文件在哪」列出路径、大小、还没建和迁移提示', async () => {

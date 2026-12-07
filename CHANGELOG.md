@@ -1,5 +1,33 @@
 # Changelog
 
+## 2.0.3 — 2026-12-07
+
+- 自动整理加「按体积触发」：`autoTidyByVolume`（默认开）、`autoTidyMinMB`（默认 20）、`autoTidyMinTurns`（默认 300）。
+- 判定 (v2.0.3)：
+  ```
+  volumeHit = 日志 ≥ 20 MB 或 轮数 ≥ 300
+  contextHit = pressureTokens / contextWindow ≥ 85%
+  (contextHit || volumeHit) && !taskActive && !cooldown → 触发
+  只有体积顶上来的 → reason=volume
+  ```
+- `mem_auto_tidy_status` 每会话多 `logBytes / turns / volumeTrigger / volumeWhy`，文字里写「按体积触发（日志 24.0 MB ≥ 20 MB）」；冷却仍共用。
+- 面板「自动整理」阈值下加开关 + 两个输入框（MB / 轮数），保存进整理设置。
+- 测试 289 项；scenarios 第 11 组「体积触发」。
+
+## 2.0.2 — 2026-12-07
+
+- 面板配色改走 DSH 主题变量（`--dsw-alias-*`）：文本 / 次要说明 / 更淡提示 / 边框 / 危险 / 成功 / hover 底全走 `C` 调色板，带原色回退。
+- 所有 `fontWeight: 600/700` 标题显式加 `color: C.text`；带「· v0.x」的小标题用 `C.dim`；`inherit` 全部换掉。
+- 调色板之外不再有 `#hex` / `rgba()` 字面量（静态测试守住），浅色/深色主题一致。
+- 测试 281 项。
+
+## 2.0.1 — 2026-12-07
+
+- 新增 `POST /api/tabularium/conflicts/resolve`（body `{oldId,newId,action}`）：`supersede` 走 mem_supersede 同一条写入路径（锁/原子写/备份/history），`keep-both` 只追加 `.work/conflict-dismissed.jsonl`，`forget-old` 走 mem_forget。校验 action 白名单 + 两个 id 存在且都是 active；返回 `{ok,note,category}`，非法请求 400。
+- `/conflicts` 和 `mem_conflicts` 默认跳过「都保留」过的对。
+- 面板条目页冲突条目加三个按钮（用新的覆盖旧的 / 都保留 / 忘掉旧的），内联二次确认写清后果；矛盾类提示「建议先自己看一眼」；成功刷新统计与列表。
+- 测试 277 项；scenarios 第 10 组「面板处理冲突」。
+
 ## 2.0.0 — 2026-12-07
 
 - 可选本地向量检索（默认关，旁路）：`lib/retrieve/vector.js`，默认 256 维 bigram/词 FNV-1a hashing 向量（L2 归一化）。**这是词面相似，不是语义嵌入**。

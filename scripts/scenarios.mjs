@@ -3,11 +3,11 @@
  * v1.1 场景验证：只碰 tmpdir，绝不碰真实记忆根。
  *
  * 用法：node scripts/scenarios.mjs
- * 九组：整理 / 恢复 / 手动删除 / 并发写入与锁 / 崩溃注入 → recover / 自动隔离 / 检索质量 / 冲突识别 / 向量旁路。
+ * 十一组：整理 / 恢复 / 手动删除 / 并发写入与锁 / 崩溃注入 → recover / 自动隔离 / 检索质量 / 冲突识别 / 向量旁路 / 面板处理冲突 / 体积触发。
  * 子进程模式由本文件自己复用（--child-write / --child-lock / --child-crash）。
  */
 
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -26,6 +26,8 @@ import { addRecord, forgetRecord, supersedeRecord } from '../lib/govern/write.js
 import { search } from '../lib/retrieve/search.js'
 import { findConflicts } from '../lib/govern/conflict.js'
 import { vectorStatus } from '../lib/retrieve/vector.js'
+import { registerApi } from '../lib/ui/api.js'
+import { createAutoTidyService, MB } from '../lib/auto-tidy.js'
 import { createTools } from '../lib/index.js'
 import { saveSettings } from '../lib/archive/settings.js'
 
@@ -392,6 +394,116 @@ console.log('=== Scenario 9: 向量旁路（关 = 1.3；开 = 不崩、不过时
   check(st.source === 'hashing' && st.fallbacks > 0, '外部命令失败：回退 hashing 并记 fallbacks', JSON.stringify(st))
   const fbIds = fb.hits.filter((h) => h.kind === 'memory').slice(0, 5).map((h) => h.id)
   check(!fbIds.includes(staleGone) && !fbIds.includes(staleOld), '失败回退后 top5 仍不含过时卡')
+}
+
+console.log('=== Scenario 10: 面板处理冲突（POST /conflicts/resolve） ===')
+{
+  const root = tmpRoot('tabu-sc-resolve')
+  fixtures.push(root)
+  mkdirSync(join(root, '记忆库'), { recursive: true })
+  const add = (text, kind) => {
+    const r = addRecord(root, { text, kind, confidence: 'A' })
+    if (!r.ok) throw new Error(r.note)
+    return r.id
+  }
+  const oldId = add('项目的默认模型是 gpt-6', '知识')
+  const newId = add('项目的默认模型改成 gpt-7', '知识')
+  add('今天下雨了', '事件')
+  const file = join(root, '记忆库', '记忆.jsonl')
+  const hashOf = () => createHash('sha256').update(readFileSync(file)).digest('hex')
+
+  const cfg = resolveConfig({ root, sessionsRoot: join(root, 'sessions'), projcacheRoot: join(root, 'proj') })
+  let reg = null
+  registerApi({
+    inject(_deps, fn) {
+      fn({ webServer: { register: (r) => { reg = r; return () => {} } }, effect: (f) => f() })
+    },
+  }, cfg, () => null, undefined, () => ({}))
+  const callApi = (method, path, body) => new Promise((resolve) => {
+    const handlers = {}
+    const req = { method, url: '/api/tabularium' + path, on(ev, fn) { handlers[ev] = fn } }
+    const res = {
+      statusCode: 0,
+      headers: {},
+      setHeader(k, v) { this.headers[k] = v },
+      end(text) {
+        let parsed = text
+        try { parsed = JSON.parse(text) } catch { /* 原样 */ }
+        resolve({ code: this.statusCode, body: parsed })
+      },
+    }
+    reg.handler(req, res)
+    setTimeout(() => {
+      if (body !== undefined && handlers.data) handlers.data(JSON.stringify(body))
+      if (handlers.end) handlers.end()
+    }, 0)
+  })
+
+  const before = hashOf()
+  const res = await callApi('POST', '/conflicts/resolve', { oldId, newId, action: 'supersede' })
+  check(res.code === 200 && res.body.ok === true, '接口 supersede 成功', JSON.stringify(res.body))
+  check(res.body.category === 'fact_update', '返回 category=fact_update', String(res.body.category))
+  const mid = hashOf()
+  check(mid !== before, '记忆文件哈希变过（写入了）')
+  const rows = readFileSync(file, 'utf8').trim().split('\n').map(JSON.parse)
+  const oldRow = rows.find((x) => x.id === oldId)
+  check(oldRow.status === 'superseded', '旧卡标 superseded')
+  check((oldRow.history || []).some((h) => h.action === 'supersede' && h.to === newId), 'history 有 supersede 记录')
+
+  const def = search({ root, q: '默认模型', scope: 'memory' })
+  check(!def.hits.filter((h) => h.kind === 'memory').some((h) => h.id === oldId), '默认搜索看不到旧卡')
+  const all = search({ root, q: '默认模型', scope: 'memory', includeClosed: true })
+  check(all.hits.filter((h) => h.kind === 'memory').some((h) => h.id === oldId), 'includeClosed 能看到旧卡')
+
+  const list = await callApi('GET', '/conflicts')
+  check(list.code === 200 && (list.body.groups || []).length === 0, '处理完 /conflicts 不再返回这一对')
+  check(hashOf() === mid, '只读接口不再改文件（哈希稳定）')
+}
+
+console.log('=== Scenario 11: 体积触发（占比 10% 但日志 21 MB） ===')
+{
+  const root = tmpRoot('tabu-sc-volume')
+  fixtures.push(root)
+  check(root.startsWith(tmpdir()), '根目录在 tmpdir 里（没碰真实记忆根）')
+  const sessionsRoot = join(root, 'sessions')
+  const projcacheRoot = join(root, 'proj')
+  mkdirSync(projcacheRoot, { recursive: true })
+  const sid = 'session-vol-scenario'
+  const sdir = join(sessionsRoot, 'default-workspace', sid)
+  mkdirSync(sdir, { recursive: true })
+  const log = join(sdir, 'session.v4.jsonl.zstd')
+  writeFileSync(log, '')
+  truncateSync(log, 21 * MB)
+
+  const cfg = resolveConfig({ root, sessionsRoot, projcacheRoot })
+  const saved = saveSettings(root, {
+    sessionsRoot, projcacheRoot,
+    autoTidyOn: true, autoTidyPercent: 85, autoTidyCooldownMin: 180,
+    autoTidyNewSession: false, autoTidyByVolume: true, autoTidyMinMB: 20, autoTidyMinTurns: 300,
+  }, cfg)
+  check(saved.ok === true, '设置写入成功')
+
+  let followed = 0
+  const agent = {
+    status: 'idle',
+    session: { id: sid, header: { origin: 'main', cwd: root } },
+    model: { current: () => ({ provider: 'p', model: 'm' }) },
+    followup: () => { followed += 1 },
+  }
+  const agents = { list: () => [{ agent }], get: (id) => (id === sid ? agent : null) }
+  const svc = createAutoTidyService({ root, cfg, getAgents: () => agents, logPath: join(root, '.work', 'auto-tidy.log') })
+  svc.setServices({ tokenMeter: { contextPressure: () => ({ pressureTokens: 1000, contextWindow: 10000 }) } })
+
+  const sum = await svc.tickOnce()
+  check(sum.fired === 1, '体积触发：巡检排了提示词', JSON.stringify(sum))
+  check(followed === 1, '真的往会话里 followup 了一条')
+  const status = svc.getStatus()
+  const row = status.sessions.find((x) => x.sessionId === sid)
+  check(Boolean(row), '状态里有这个会话')
+  check(row.reason === 'volume', 'reason=volume（占比只有 10%）', row.reason)
+  check(row.volumeTrigger === true, 'volumeTrigger=true')
+  check(row.logBytes >= 20 * MB, 'logBytes ≥ 20 MB', String(row.logBytes))
+  check(/按体积触发/.test(status.text), '状态文字说明按体积触发')
 }
 
 for (const p of fixtures) { try { rmSync(p, { recursive: true, force: true }) } catch { /* 清不掉算了 */ } }
