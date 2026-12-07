@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.0 — 2026-12-07
+
+- 中文检索：`lib/retrieve/tokenize.js`（中文 bigram、英文/数字整词）+ `synonyms.json`（35 组），`matchScore` 给 0–1 分（0.85 命中比例 + 0.15 完整短语，同义词命中按 0.7）。
+- 卡片排序换成 hybrid：0.55 匹配 + 0.20 时间新近（30 天半衰期）+ 0.15 可信度 + 0.10 清晰度；文档命中不重排、仍在卡片之后；hits 加 `score`。
+- 分层 `tier`：long（偏好/知识）/ short（事件/进度）/ project（计划/目标），按 kind 推，`mem_add` 可覆盖；`mem_list` 与面板条目行显示；注入导航加一句 tier 提示。
+- 修改历史：新增写 `updated_at`，verify / supersede / forget / restore 追加 `history`（不覆盖）；旧记录没有 history 当空数组。
+- 新增 `scripts/eval-recall.mjs`：15 条评测集，Recall@5 / MRR / 过时误召回 / 无关注入率 / 字符成本。
+- scenarios 第 7 组「检索质量」。
+
 ## 1.1.1 — 2026-12-07
 
 - 新设置 `autoQuarantineArchived`（默认 false）：`mem_archive_session` 归档成功后，若开着就紧接着对这一个会话执行完整 apply（锁 → journal → move → verify → refs → commit），不抄近路。

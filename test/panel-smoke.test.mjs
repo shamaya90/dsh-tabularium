@@ -38,8 +38,8 @@ const SESSIONS = [
 ]
 
 const ENTRIES = [
-  { id: 'm-1', text: '他喜欢把复杂的事拆成小块做。', kind: '偏好', confidence: 'B', clarity: 0.8, pinned: false },
-  { id: 'm-2', text: '12-05 修好了插件。', kind: '事件', confidence: 'A', clarity: 0.6, pinned: true },
+  { id: 'm-1', text: '他喜欢把复杂的事拆成小块做。', kind: '偏好', tier: 'long', confidence: 'B', clarity: 0.8, pinned: false },
+  { id: 'm-2', text: '12-05 修好了插件。', kind: '事件', tier: 'short', confidence: 'A', clarity: 0.6, pinned: true },
 ]
 
 const HITS = [
@@ -317,6 +317,19 @@ test('保留会话：折叠行显示已选数量，点开能渲染会话列表�
   effortSelect = effortOf(el)
   assert.deepEqual(optTexts(effortSelect), ['low', 'medium', 'high'])
   assert.equal(effortSelect.props.value, 'low')
+})
+
+test('v1.2：条目行显示 tier 小标签', async () => {
+  const { Panel, settle } = boot()
+  let el = await settle(Panel)
+  const tab = find(el, (n) => typeof n.props.onClick === 'function' && textOf(n).trim() === '条目')[0]
+  assert.ok(tab, '要有「条目」页签')
+  tab.props.onClick({ type: 'click' })
+  el = await settle(Panel)
+  el = await settle(Panel)
+  const text = textOf(el)
+  assert.match(text, /long/, '偏好卡应显示 long')
+  assert.match(text, /short/, '事件卡应显示 short')
 })
 
 test('v0.12.1：三个页签；条目页空查询打 /entries，输入打 /search，清空回 /entries', async () => {

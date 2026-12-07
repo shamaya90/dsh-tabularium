@@ -333,7 +333,14 @@ window.__ModuleLoader__.load({
 
       const entryRows = (res.rows || []).map((r) => h('div', { key: r.id, style: CARD },
         h('div', { style: { flex: 1, minWidth: 0 } },
-          h('div', { style: LINE }, (r.pinned ? '★ ' : '') + r.id + ' · ' + r.kind + ' · 清晰 ' + r.clarity),
+          h('div', { style: LINE }, (r.pinned ? '★ ' : '') + r.id + ' · ' + r.kind + ' ',
+            h('span', {
+              style: {
+                fontSize: 10, padding: '0 4px', marginRight: 2, borderRadius: 4,
+                border: '1px solid rgba(127,127,127,.4)', opacity: 0.8,
+              },
+            }, r.tier || '—'),
+            ' · 清晰 ' + r.clarity),
           h('div', { style: { lineHeight: 1.45 } }, r.text)),
         confButtons(r.confidence, (lv) => setConf(r.id, lv)),
       ))

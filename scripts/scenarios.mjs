@@ -3,7 +3,7 @@
  * v1.1 场景验证：只碰 tmpdir，绝不碰真实记忆根。
  *
  * 用法：node scripts/scenarios.mjs
- * 六组：整理 / 恢复 / 手动删除 / 并发写入与锁 / 崩溃注入 → recover / 自动隔离。
+ * 七组：整理 / 恢复 / 手动删除 / 并发写入与锁 / 崩溃注入 → recover / 自动隔离 / 检索质量。
  * 子进程模式由本文件自己复用（--child-write / --child-lock / --child-crash）。
  */
 
@@ -21,7 +21,8 @@ import { applyArchive } from '../lib/archive/apply.js'
 import { listQuarantine, restoreQuarantine } from '../lib/archive/quarantine.js'
 import { pendingJournals, recoverJournal, hashPath } from '../lib/archive/journal.js'
 import { acquireLock } from '../lib/core/lock.js'
-import { addRecord } from '../lib/govern/write.js'
+import { addRecord, forgetRecord, supersedeRecord } from '../lib/govern/write.js'
+import { search } from '../lib/retrieve/search.js'
 import { createTools } from '../lib/index.js'
 import { saveSettings } from '../lib/archive/settings.js'
 
@@ -229,6 +230,54 @@ console.log('=== Scenario 6: 自动隔离（危险区开关 → 归档 → 进 _
   check(existsSync(yuanwen) && readdirSync(yuanwen).length > 0, '原文还在')
   check(existsSync(fx.sessionDir(KEEP)) === true, 'keep 里那个没被动')
   check(pendingJournals(fx.root).length === 0, 'journal 已 commit')
+}
+
+console.log('=== Scenario 7: 检索质量（20 条卡片，含遗忘 / 覆盖 / 同义） ===')
+{
+  const root = tmpRoot('tabu-sc-search')
+  fixtures.push(root)
+  mkdirSync(join(root, '记忆库'), { recursive: true })
+  const add = (text, kind, confidence) => {
+    const r = addRecord(root, { text, kind, confidence })
+    if (!r.ok) throw new Error(r.note)
+    return r.id
+  }
+  const pc = add('电脑每天凌晨自动备份到 D 盘', '知识', 'A')
+  const slow = add('机器很慢的时候先看负载', '知识', 'B')
+  const err = add('报错日志在 install.log 里', '知识', 'A')
+  const code = add('错误码 502 要重启网关', '知识', 'B')
+  const path = add('记忆根在 D:/归档/deepseek记忆', '知识', 'A')
+  const searchCard = add('检索改成 bigram 切词了', '进度', 'A')
+  const tierCard = add('分层：long / short / project', '计划', 'B')
+  const recall = add('Recall@5 要到 0.8', '目标', 'A')
+  for (let i = 0; i < 9; i += 1) add('填充卡片 ' + i + '：今天没有特别的事', '事件', 'C')
+  const staleGone = add('忘掉的事：旧路径在 C 盘', '知识', 'B')
+  const staleOld = add('旧事实：日志是明文', '知识', 'B')
+  const current = add('现行事实：日志用 zstd 压缩', '知识', 'A')
+  forgetRecord(root, { key: staleGone })
+  supersedeRecord(root, { old: staleOld, new: current })
+  check(true, '造了 20 条卡片（含 2 条过时）')
+
+  const top = (q) => search({ root, q, scope: 'memory', budget: 4000 }).hits
+    .filter((h) => h.kind === 'memory').slice(0, 5)
+  const idsOf = (q) => top(q).map((h) => h.id)
+
+  check(idsOf('电脑').includes(pc), '中文二字查询「电脑」命中')
+  check(idsOf('机器').includes(pc), '同义词「机器」能命中「电脑」那张')
+  check(idsOf('报错').includes(err), '「报错」命中错误卡')
+  check(idsOf('检索').includes(searchCard), '二字查询「检索」命中')
+  check(idsOf('分层').includes(tierCard), '「分层」命中计划卡')
+  check(idsOf('Recall').includes(recall), '英文整词 Recall 命中')
+
+  const staleIds = new Set([staleGone, staleOld])
+  const queries = ['电脑', '机器', '报错', '日志', '路径', '错误码', '检索', '分层']
+  let leaked = 0
+  for (const q of queries) if (idsOf(q).some((id) => staleIds.has(id))) leaked += 1
+  check(leaked === 0, 'top5 不含遗忘 / 被覆盖的卡片', 'leaked=' + leaked)
+
+  const scored = top('电脑')
+  check(scored.length > 0 && scored.every((h) => typeof h.score === 'number' && h.score >= 0 && h.score <= 1), 'hits 带 0–1 的 score')
+  check(idsOf('完全不存在的东西').length === 0, '无关查询不硬凑结果')
 }
 
 for (const p of fixtures) { try { rmSync(p, { recursive: true, force: true }) } catch { /* 清不掉算了 */ } }
