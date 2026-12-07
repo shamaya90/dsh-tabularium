@@ -3,7 +3,7 @@
  * v1.1 场景验证：只碰 tmpdir，绝不碰真实记忆根。
  *
  * 用法：node scripts/scenarios.mjs
- * 十一组：整理 / 恢复 / 手动删除 / 并发写入与锁 / 崩溃注入 → recover / 自动隔离 / 检索质量 / 冲突识别 / 向量旁路 / 面板处理冲突 / 体积触发。
+ * 十二组：整理 / 恢复 / 手动删除 / 并发写入与锁 / 崩溃注入 → recover / 自动隔离 / 检索质量 / 冲突识别 / 向量旁路 / 面板处理冲突 / 体积触发 / 累计 token 触发。
  * 子进程模式由本文件自己复用（--child-write / --child-lock / --child-crash）。
  */
 
@@ -504,6 +504,82 @@ console.log('=== Scenario 11: 体积触发（占比 10% 但日志 21 MB） ===')
   check(row.volumeTrigger === true, 'volumeTrigger=true')
   check(row.logBytes >= 20 * MB, 'logBytes ≥ 20 MB', String(row.logBytes))
   check(/按体积触发/.test(status.text), '状态文字说明按体积触发')
+}
+
+console.log('=== Scenario 12: 累计 token 触发（5 MB、139 轮、2.1M token） ===')
+{
+  const root = tmpRoot('tabu-sc-token')
+  fixtures.push(root)
+  check(root.startsWith(tmpdir()), '根目录在 tmpdir 里（没碰真实记忆根）')
+  const sessionsRoot = join(root, 'sessions')
+  const projcacheRoot = join(root, 'proj')
+  const sid = 'session-token-scenario'
+  const sdir = join(sessionsRoot, 'default-workspace', sid)
+  mkdirSync(sdir, { recursive: true })
+  const log = join(sdir, 'session.v4.jsonl.zstd')
+  writeFileSync(log, '')
+  truncateSync(log, 5 * MB)
+  mkdirSync(projcacheRoot, { recursive: true })
+  writeFileSync(join(projcacheRoot, sid + '.json'), JSON.stringify({
+    record: {
+      rows: {
+        tokenUsage: { val: { totals: { uncachedInputTokens: 1759177, outputTokens: 340986, cacheReadTokens: 0, cacheWriteTokens: 0 } } },
+        contextBreakdown: { val: { systems: [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }, { id: 5 }, { id: 6 }] } },
+      },
+    },
+  }), 'utf8')
+
+  const cfg = resolveConfig({ root, sessionsRoot, projcacheRoot })
+  const baseStg = {
+    sessionsRoot, projcacheRoot,
+    autoTidyOn: true, autoTidyPercent: 85, autoTidyCooldownMin: 180,
+    autoTidyNewSession: false, autoTidyByVolume: true,
+    autoTidyMinMB: 8, autoTidyMinTurns: 150, autoTidyMinTotalTokens: 1500000,
+  }
+  const saved = saveSettings(root, baseStg, cfg)
+  check(saved.ok === true, '设置写入成功')
+
+  const makeAgent = () => {
+    let followed = 0
+    const agent = {
+      status: 'idle',
+      session: { id: sid, header: { origin: 'main', cwd: root } },
+      model: { current: () => ({ provider: 'p', model: 'm' }) },
+      followup: () => { followed += 1 },
+    }
+    return { agent, followed: () => followed }
+  }
+  const meter = { contextPressure: () => ({ pressureTokens: 2540, contextWindow: 10000 }) }
+
+  const a1 = makeAgent()
+  const agents1 = { list: () => [{ agent: a1.agent }], get: (id) => (id === sid ? a1.agent : null) }
+  const svc1 = createAutoTidyService({ root, cfg, getAgents: () => agents1, logPath: join(root, '.work', 'auto-tidy.log') })
+  svc1.setServices({ tokenMeter: meter })
+  const sum1 = await svc1.tickOnce()
+  check(sum1.fired === 1, '累计 token 触发：巡检排了提示词', JSON.stringify(sum1))
+  const st1 = svc1.getStatus()
+  const row1 = st1.sessions.find((x) => x.sessionId === sid)
+  check(Boolean(row1), '状态里有这个会话')
+  check(row1.reason === 'volume', 'reason=volume（占比只有 25.4%）', row1.reason)
+  check(row1.totalTokens === 2100163, 'totalTokens = 2,100,163', String(row1.totalTokens))
+  check(row1.compactCount === 6, 'compactCount = 6')
+  check(/累计 2\.1M token/.test(row1.volumeWhy), 'volumeWhy 提到累计 token', row1.volumeWhy)
+  check(/累计 2\.1M token/.test(st1.text), '状态文字带累计 token')
+
+  // 关掉 token 判据，同时把 MB / 轮数门槛调到肯定够不着：同一会话不再触发
+  saveSettings(root, {
+    autoTidyMinTotalTokens: 0, autoTidyMinMB: 100, autoTidyMinTurns: 10000,
+  }, cfg)
+  const a2 = makeAgent()
+  const agents2 = { list: () => [{ agent: a2.agent }], get: (id) => (id === sid ? a2.agent : null) }
+  const svc2 = createAutoTidyService({ root, cfg, getAgents: () => agents2, logPath: join(root, '.work', 'auto-tidy.log') })
+  svc2.setServices({ tokenMeter: meter })
+  const sum2 = await svc2.tickOnce()
+  check(sum2.fired === 0, '关掉 token 判据后不触发', JSON.stringify(sum2))
+  const st2 = svc2.getStatus()
+  const row2 = st2.sessions.find((x) => x.sessionId === sid)
+  check(row2.reason === 'below-threshold', 'reason=below-threshold', row2.reason)
+  check(a2.followed() === 0, '没有往会话里 followup')
 }
 
 for (const p of fixtures) { try { rmSync(p, { recursive: true, force: true }) } catch { /* 清不掉算了 */ } }

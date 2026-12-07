@@ -44,8 +44,8 @@ DeepSeek Harness 的本地长期记忆插件：记忆就是一堆能直接打开
 ```bash
 git clone https://github.com/<org>/dsh-tabularium.git
 cd dsh-tabularium
-node --test                 # 289 项；全在 %TEMP% 的假 home 里跑，不碰真实记忆
-node scripts/scenarios.mjs  # 十一组真实场景（tmpdir）
+node --test                 # 296 项；全在 %TEMP% 的假 home 里跑，不碰真实记忆
+node scripts/scenarios.mjs  # 十二组真实场景（tmpdir）
 node scripts/eval-recall.mjs --vector  # 15 条评测，基线 vs 向量（tmpdir）
 node test/client.smoke.mjs  # 客户端模块冒烟
 ```
@@ -54,6 +54,14 @@ node test/client.smoke.mjs  # 客户端模块冒烟
 - 本地调试用 `pnpm add file:<仓库路径>` 装进 profile，改完重启 DSH 生效。
 - `cordis.patch.yml` 的 `dsh.bundle.patch` 是相对路径（`./cordis.patch.yml`），npm 安装和 `file:` 安装都成立。
 - `scripts/probe-*.mjs` 是本机调试用的小工具（读已装的 DSH 或 projcache），不参与测试、也不发布。
+
+## v2.0.4 体积触发改看累计 token（2026-12-07）
+
+- 设置新增 `autoTidyMinTotalTokens`（默认 **1500000**，0 = 关）；`autoTidyMinMB` 默认 20 → **8**，`autoTidyMinTurns` 300 → **150**。
+- 累计 token 读 projcache 的 `tokenUsage.totals`：`uncachedInputTokens + outputTokens`（压缩不会把它清零）；`contextBreakdown.val.systems.length` 当压缩次数近似值，只展示。读不到按 0。
+- 判定：日志 ≥ 8 MB **或** 轮数 ≥ 150 **或** 累计 token ≥ 150 万（开关/阈值都可改；token 阈值填 0 就不参与）。
+- 状态多 `totalTokens / compactCount`，`volumeWhy` 会写「累计 2.1M token ≥ 1.5M」；面板加「累计 token ≥（万）」输入框。
+- 当前会话（139 轮、日志约 4.9 MiB、累计 2.1M token）按新判据会触发。
 
 ## v2.0.3 自动整理按体积触发（2026-12-07）
 
@@ -730,7 +738,7 @@ dsh plugin --profile desktop add dsh-tabularium
 ## 验收（自己跑）
 
 ```powershell
-node --test                        # 289 项全过：v0.8 的 7 个纯判定 + 4 个设置键 + 5 个读占用 + 6 个巡检 + 1 个状态工具 + 1 个日志滚动 + 3 个接口用例，v0.9 的 14 个新开会话用例，v0.9.1/0.9.4 的 16 个判定/忙闲/整理占用用例（忙闲只展示、不拦触发），v0.9.2/0.9.3 的 9 个范围/提示词用例 + 5 个 apply keep 覆盖用例，v0.9.5 的 14 个大任务信号用例，v0.10.0 的 13 个多保留会话用例 + 2 个接口用例 + 1 个面板展开冒烟，v0.11.0/0.12.0 的 18 个模型选择/探测/efforts 用例，v1.0.0 的 5 个空环境首次安装用例 + v1.0.1 的 /overview 与面板用例 + v1.0.5 的 10 个安全用例（空 keep 拒绝、受保护会话、id 扩宽与碰撞、跨盘校验、YAML 校验）+ v1.0.6 的 5 个自动保护开关用例，加原有的隔离区/归档/删除/写入/检索/注入
+node --test                        # 296 项全过：v0.8 的 7 个纯判定 + 4 个设置键 + 5 个读占用 + 6 个巡检 + 1 个状态工具 + 1 个日志滚动 + 3 个接口用例，v0.9 的 14 个新开会话用例，v0.9.1/0.9.4 的 16 个判定/忙闲/整理占用用例（忙闲只展示、不拦触发），v0.9.2/0.9.3 的 9 个范围/提示词用例 + 5 个 apply keep 覆盖用例，v0.9.5 的 14 个大任务信号用例，v0.10.0 的 13 个多保留会话用例 + 2 个接口用例 + 1 个面板展开冒烟，v0.11.0/0.12.0 的 18 个模型选择/探测/efforts 用例，v1.0.0 的 5 个空环境首次安装用例 + v1.0.1 的 /overview 与面板用例 + v1.0.5 的 10 个安全用例（空 keep 拒绝、受保护会话、id 扩宽与碰撞、跨盘校验、YAML 校验）+ v1.0.6 的 5 个自动保护开关用例，加原有的隔离区/归档/删除/写入/检索/注入
 node scripts/probe-pressure.mjs    # 只读：从 session_projcache 打一份真实的 contextPressure 快照
 node scripts/probe-agents.mjs      # 只读：从本机 DSH（asar / checkout）打出 agents.create 的真实签名与返回形状
 node test/selftest-quarantine.mjs  # 假 home：造两批隔离区 → 列表 → 还原一个 → 再列表，打印树和动作

@@ -645,6 +645,7 @@ window.__ModuleLoader__.load({
             autoTidyByVolume: Boolean(stg && stg.autoTidyByVolume),
             autoTidyMinMB: stg && stg.autoTidyMinMB,
             autoTidyMinTurns: stg && stg.autoTidyMinTurns,
+            autoTidyMinTotalTokens: stg && stg.autoTidyMinTotalTokens,
             autoTidyNewSession: Boolean(stg && stg.autoTidyNewSession),
             autoTidyEffort: (stg && stg.autoTidyEffort) || 'low',
             autoTidyProvider: (stg && stg.autoTidyProvider) || '',
@@ -1048,8 +1049,24 @@ window.__ModuleLoader__.load({
             }),
             '按日志体积也触发（压缩后占比低、但日志很大时）'),
           h('div', { style: { display: 'flex', gap: 10, flexWrap: 'wrap' } },
-            numField('autoTidyMinMB', '日志 ≥（MB）', 1, 10240, '默认 20；压缩后大小，刚好等于也算到。'),
-            numField('autoTidyMinTurns', '轮数 ≥（轮）', 1, 100000, '默认 300；刚好等于也算到。'),
+            numField('autoTidyMinMB', '日志 ≥（MB）', 1, 10240, '默认 8；压缩后大小，刚好等于也算到。'),
+            numField('autoTidyMinTurns', '轮数 ≥（轮）', 1, 100000, '默认 150；刚好等于也算到。'),
+            h('div', { style: { marginTop: 8, flex: '1 1 160px', minWidth: 140 } },
+              h('div', { style: { fontSize: 12, opacity: 0.75, marginBottom: 2 } }, '累计 token ≥（万）'),
+              h('input', {
+                type: 'number',
+                min: 0,
+                step: 1,
+                value: (stg && stg.autoTidyMinTotalTokens != null) ? Math.round(Number(stg.autoTidyMinTotalTokens) / 10000) : '',
+                onChange: (e) => {
+                  const v = e.target.value
+                  patchStg('autoTidyMinTotalTokens', v === '' ? 0 : Number(v) * 10000)
+                },
+                style: { width: '100%', boxSizing: 'border-box', padding: '6px 8px', borderRadius: 6, border: '1px solid ' + C.border, color: C.text, background: 'transparent' },
+              }),
+              h('div', { style: { ...mute, fontSize: 11, marginTop: 2 } },
+                '默认 150 万；0 = 不按累计 token 判。累计 = uncachedInput + output，压缩不会清零。'),
+            ),
           ),
           modelField(),
           h('div', { style: { display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' } },
@@ -1079,6 +1096,8 @@ window.__ModuleLoader__.load({
                         : '能不能整理：不行（' + (REASON_TEXT[s.reason] || s.reason || '未知') + '）')
                       + (s.logBytes > 0 ? ' ｜ 日志 ' + (s.logBytes / 1024 / 1024).toFixed(1) + ' MB' : '')
                       + (s.turns > 0 ? ' ｜ ' + s.turns + ' 轮' : '')
+                      + (s.totalTokens > 0 ? ' ｜ 累计 ' + (s.totalTokens / 1e6).toFixed(1) + 'M token' : '')
+                      + (s.compactCount > 0 ? ' ｜ 压缩 ~' + s.compactCount + ' 次' : '')
                       + (s.volumeTrigger ? ' ｜ 按体积触发' + (s.volumeWhy ? '（' + s.volumeWhy + '）' : '') : '')
                       + (s.busy ? ' ｜ 会话在跑（仅供参考）' : '')
                       + (s.busyKnown === false ? ' ｜ 忙闲未知（仅供参考）' : '')

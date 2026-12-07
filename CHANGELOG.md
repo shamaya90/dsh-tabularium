@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.0.4 — 2026-12-07
+
+- 体积触发加「累计 token」：`autoTidyMinTotalTokens`（默认 1500000，0 = 关）。默认阈值下调：`autoTidyMinMB` 20 → 8、`autoTidyMinTurns` 300 → 150。
+- 数据来源：projcache `record.rows.tokenUsage.val.totals`，累计 = `uncachedInputTokens + outputTokens`；`contextBreakdown.val.systems.length` 当压缩次数近似值（只展示）。读不到按 0，不抛错。
+- 判定：
+  ```
+  volumeHit = byVolume && (日志 ≥ 8 MB || 轮数 ≥ 150
+                          || (minTotalTokens > 0 && 累计 token ≥ 1500000))
+  ```
+- `mem_auto_tidy_status` 每会话多 `totalTokens / compactCount`，`volumeWhy` 写「累计 2.1M token ≥ 1.5M」；面板加「累计 token ≥（万）」输入框，MB / 轮数默认值同步改小。
+- 当前会话 `session-90a15b8b…`：日志 5,145,256 B（≈4.9 MiB）、轮数 139、累计 2,104,863 token → **按 token 判据触发，reason=volume**。
+- 测试 296 项；scenarios 第 12 组「累计 token 触发」。
+
 ## 2.0.3 — 2026-12-07
 
 - 自动整理加「按体积触发」：`autoTidyByVolume`（默认开）、`autoTidyMinMB`（默认 20）、`autoTidyMinTurns`（默认 300）。

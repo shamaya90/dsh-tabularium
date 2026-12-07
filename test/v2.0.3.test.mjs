@@ -60,13 +60,14 @@ test('decideAutoTidy 认体积；大任务仍在冷却之前挡', () => {
   assert.equal(off.fire, false)
 })
 
-test('设置：默认 20 MB / 300 轮 / 开，能存能读', () => {
+test('设置：默认 8 MB / 150 轮 / 开，能存能读', () => {
   const root = tmp()
   const cfg = resolveConfig({ root })
   const st = loadSettings(root, cfg)
   assert.equal(st.autoTidyByVolume, true)
-  assert.equal(st.autoTidyMinMB, 20)
-  assert.equal(st.autoTidyMinTurns, 300)
+  assert.equal(st.autoTidyMinMB, 8)
+  assert.equal(st.autoTidyMinTurns, 150)
+  assert.equal(st.autoTidyMinTotalTokens, 1500000, 'v2.0.4 默认 150 万 token')
   saveSettings(root, { autoTidyByVolume: false, autoTidyMinMB: 50, autoTidyMinTurns: 1000 }, cfg)
   const st2 = loadSettings(root, cfg)
   assert.equal(st2.autoTidyByVolume, false)

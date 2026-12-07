@@ -30,8 +30,9 @@ const SETTINGS = {
   autoQuarantineArchived: false,
   vectorSearch: false,
   autoTidyByVolume: true,
-  autoTidyMinMB: 20,
-  autoTidyMinTurns: 300,
+  autoTidyMinMB: 8,
+  autoTidyMinTurns: 150,
+  autoTidyMinTotalTokens: 1500000,
   file: 'C:\\fake\\整理设置.json',
   exists: true,
 }
@@ -259,6 +260,8 @@ test('保留会话：折叠行显示已选数量，点开能渲染会话列表�
   assert.match(text, /按日志体积也触发/)
   assert.match(text, /日志 ≥（MB）/)
   assert.match(text, /轮数 ≥（轮）/)
+  assert.match(text, /累计 token ≥（万）/)
+  assert.match(text, /默认 150 万/)
   // v1.1.1：危险区自动隔离的勾选 + 红字后果
   assert.match(text, /整理完自动把会话移进隔离区（不再等我说「删」）/)
   assert.match(text, /归档仍在，但会话会立刻从列表消失；要找回得去隔离区还原/)
