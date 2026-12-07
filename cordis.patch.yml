@@ -1,5 +1,5 @@
 # dsh-tabularium 的 bundle 补丁
-# v1.0.2：注册 15 个工具 + 每轮一段记忆导航 + 60 秒自动整理巡检（判阈值/冷却/大任务在跑，忙闲交给模型；保留会话多选 keepSessionIds；整理模型 + 推理等级可配，/models 带 efforts；触发时新开会话跑，范围可配 tidyAllOthers，开不出来退回旧行为）；删除走 mem_archive_apply（confirm 必须是「删除」），还原走 mem_quarantine_restore（confirm 必须是「恢复」）。
+# v1.1.0：注册 16 个工具 + 每轮一段记忆导航 + 60 秒自动整理巡检（判阈值/冷却/大任务在跑，忙闲交给模型；保留会话多选 keepSessionIds；整理模型 + 推理等级可配，/models 带 efforts；触发时新开会话跑，范围可配 tidyAllOthers，开不出来退回旧行为）；删除走 mem_archive_apply（confirm 必须是「删除」），还原走 mem_quarantine_restore（confirm 必须是「恢复」）。
 - insert:
     - id: tabularium
       name: dsh-tabularium

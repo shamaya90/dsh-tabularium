@@ -322,7 +322,7 @@ test('mem_auto_tidy_status 是只读工具，返回开关 / 阈值 / 各会话�
   })
   await svc.tickOnce()
   const tool = createTools(root, CFG, svc).find((t) => t.name === 'mem_auto_tidy_status')
-  assert.ok(tool, '第 15 个工具注册了吗')
+  assert.ok(tool, 'mem_auto_tidy_status 注册了吗')
   const out = await tool.execute({})
   assert.equal(out.ok, true)
   assert.equal(out.on, true)

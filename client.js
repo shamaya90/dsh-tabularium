@@ -155,7 +155,22 @@ window.__ModuleLoader__.load({
       const [showClosed, setShowClosed] = React.useState(false)
       const [res, setRes] = React.useState({ mode: 'entries', rows: [] })
       const [openSrc, setOpenSrc] = React.useState('')
+      // v1.3：冲突提示（只读，点开才拉 /conflicts）
+      const [cfOpen, setCfOpen] = React.useState(false)
+      const [cfData, setCfData] = React.useState(null)
+      // v2.0：向量检索开关（默认关；关着时 /search 不带 vector）
+      const [vecOn, setVecOn] = React.useState(false)
+      const [vecBusy, setVecBusy] = React.useState(false)
       const [err, setErr] = React.useState('')
+
+      const toggleConflicts = async () => {
+        if (cfOpen) { setCfOpen(false); return }
+        try {
+          const r = await jget('/conflicts')
+          setCfData(r)
+          setCfOpen(true)
+        } catch (e) { setErr(String(e && e.message ? e.message : e)) }
+      }
 
       const refreshStats = () => jget('/stats').then(setStats).catch(() => {})
 
@@ -178,6 +193,7 @@ window.__ModuleLoader__.load({
           'scope=' + encodeURIComponent(opts.scope !== undefined ? opts.scope : scope),
           'budget=' + encodeURIComponent(opts.budget !== undefined ? opts.budget : budget),
         ]
+        if (opts.vector !== undefined ? opts.vector : vecOn) params.push('vector=1')
         const k = opts.kind !== undefined ? opts.kind : kind
         const c = opts.confidence !== undefined ? opts.confidence : confFilter
         const closed = opts.showClosed !== undefined ? opts.showClosed : showClosed
@@ -192,9 +208,26 @@ window.__ModuleLoader__.load({
       /** 空查询 → /entries；有查询 → /search。改筛选/预算也走这里 */
       const reload = (opts = {}) => (String(opts.q !== undefined ? opts.q : q).trim() ? fetchSearch(opts) : fetchEntries(opts))
 
+      const toggleVector = async (checked) => {
+        setErr('')
+        setVecBusy(true)
+        setVecOn(checked)
+        try {
+          const r = await postJson('/archive/settings', { vectorSearch: checked })
+          if (!r.ok) { setErr(r.note || '存不下'); setVecOn(!checked); return }
+          reload({ vector: checked })
+        } catch (e) {
+          setErr(String(e.message || e))
+          setVecOn(!checked)
+        } finally { setVecBusy(false) }
+      }
+
       React.useEffect(() => {
         refreshStats()
         fetchEntries()
+        jget('/archive')
+          .then((r) => setVecOn(Boolean(r.settings && r.settings.vectorSearch)))
+          .catch(() => {})
       }, [])
 
       const setConf = async (id, to) => {
@@ -354,10 +387,44 @@ window.__ModuleLoader__.load({
         )),
         h('div', { style: mute },
           '命中 ' + (res.hits.hits || []).length + ' 条'
-            + (res.hits.truncated ? '（预算不够，还有 ' + (res.hits.remaining == null ? '?' : res.hits.remaining) + ' 个文件）' : '')),
+            + (res.hits.truncated ? '（预算不够，还有 ' + (res.hits.remaining == null ? '?' : res.hits.remaining) + ' 个文件）' : '')
+            + (res.hits.vectorUsed ? ' · 向量已参与' : '')),
+      ) : null
+
+      const conflictCount = stats && stats.conflicts ? Number(stats.conflicts.total || 0) : 0
+      const conflictBox = conflictCount > 0 ? h('div', { style: { ...box, borderColor: 'rgba(200,80,80,.45)', marginTop: 10 } },
+        h('div', {
+          style: { cursor: 'pointer', color: '#c33', fontSize: 12, textDecoration: 'underline dotted' },
+          onClick: toggleConflicts,
+        }, conflictCount + ' 条可能是冲突，点这里看' + (cfOpen ? '  ▴' : '  ▾')),
+        cfOpen && cfData ? h('div', { style: { marginTop: 8 } },
+          (cfData.groups || []).length === 0 ? h('div', { style: mute }, '没有需要处理的冲突。') : null,
+          (cfData.groups || []).map((g) => h('div', { key: g.category, style: { marginTop: 6 } },
+            h('div', { style: { fontSize: 12, fontWeight: 600 } }, g.label + '（' + g.items.length + ' 对）'),
+            g.items.map((it, i) => h('div', {
+              key: i,
+              style: { marginTop: 4, paddingLeft: 8, borderLeft: '2px solid rgba(200,80,80,.35)' },
+            },
+              h('div', { style: { ...mute, fontSize: 11 } }, it.a.id + ' ↔ ' + it.b.id + ' · 相似 ' + it.similarity + (it.needs_human ? ' · 需人工确认' : '')),
+              h('div', { style: { fontSize: 12 } }, it.suggestion),
+              h('div', { style: { fontSize: 11, opacity: 0.8, marginTop: 2 } }, 'A：' + it.a.text),
+              h('div', { style: { fontSize: 11, opacity: 0.8 } }, 'B：' + it.b.text),
+            )),
+          )),
+        ) : null,
       ) : null
 
       const entriesTab = h('div', null,
+        conflictBox,
+        h('label', { style: { display: 'flex', gap: 6, alignItems: 'center', marginTop: 10, fontSize: 12, cursor: 'pointer' } },
+          h('input', {
+            type: 'checkbox',
+            checked: vecOn,
+            disabled: vecBusy,
+            onChange: (e) => toggleVector(e.target.checked),
+          }),
+          '向量检索（本地，默认关）',
+          h('span', { style: { ...mute, fontSize: 11 } }, 'hashing 词面相似；关着时和 1.3 完全一致')),
         h('div', { style: { display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap', alignItems: 'center' } },
           h('input', {
             value: q,

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * v1.2 检索评测（只碰 tmpdir）。
+ * v1.2 检索评测（只碰 tmpdir）；v2.0 加 --vector 对比。
  *
  * 15 条评测集：问题 → 应有卡片 → 标准答案要点（用于人工核对，不参与打分）。
  * 指标：
@@ -13,7 +13,9 @@
  * 阈值（写死，不因结果调整）：
  *   Recall@5 ≥ 0.8 ｜ MRR ≥ 0.6 ｜ 过时误召回 = 0
  *
- * 用法：node scripts/eval-recall.mjs
+ * 用法：
+ *   node scripts/eval-recall.mjs            只跑基线（与 1.3 同路）
+ *   node scripts/eval-recall.mjs --vector   同一评测集跑基线 + 本地向量，出对比表
  */
 
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
@@ -24,6 +26,8 @@ import { addRecord, forgetRecord, supersedeRecord } from '../lib/govern/write.js
 import { search } from '../lib/retrieve/search.js'
 
 const THRESHOLDS = { recall5: 0.8, mrr: 0.6, stale: 0 }
+const WITH_VECTOR = process.argv.includes('--vector')
+const VECTOR_WEIGHT = 0.25
 
 const root = mkdtempSync(join(tmpdir(), 'tabu-eval-'))
 mkdirSync(join(root, '记忆库'), { recursive: true })
@@ -86,75 +90,112 @@ const CASES = [
 ]
 
 const STALE = new Set([staleOld, staleGone, staleLock])
-const rows = []
-let recallHit = 0
-let rrSum = 0
-let staleInDefault = 0
-let staleInClosed = 0
-let irrelevantSum = 0
-let charsSum = 0
-let hitCount = 0
 
-for (const c of CASES) {
-  const res = search({ root, q: c.q, scope: 'memory', budget: 4000 })
-  const hits = (res.hits || []).filter((h) => h.kind === 'memory').slice(0, 5)
-  const relevant = new Set([ids[c.expect], ...(c.also || []).map((k) => ids[k])])
-  const rank = hits.findIndex((h) => relevant.has(h.id)) + 1
-  if (rank > 0) { recallHit += 1; rrSum += 1 / rank }
-  const irrelevant = hits.filter((h) => !relevant.has(h.id)).length
-  irrelevantSum += irrelevant / 5
-  charsSum += hits.length ? hits.reduce((n, h) => n + h.text.length, 0) / hits.length : 0
-  hitCount += 1
-  if (hits.some((h) => STALE.has(h.id))) staleInDefault += 1
+function runOnce(useVector) {
+  const rows = []
+  let recallHit = 0
+  let rrSum = 0
+  let staleInDefault = 0
+  let staleInClosed = 0
+  let irrelevantSum = 0
+  let charsSum = 0
+  let hitCount = 0
 
-  // 附带观测（不计入阈值）：放开 includeClosed 后，旧卡片还能不能挤进 top5
-  const closed = search({ root, q: c.q, scope: 'memory', budget: 4000, includeClosed: true })
-  const closedHits = (closed.hits || []).filter((h) => h.kind === 'memory').slice(0, 5)
-  if (closedHits.some((h) => STALE.has(h.id))) staleInClosed += 1
+  for (const c of CASES) {
+    const opts = { root, q: c.q, scope: 'memory', budget: 4000 }
+    if (useVector) { opts.vector = true; opts.vectorWeight = VECTOR_WEIGHT }
+    const res = search(opts)
+    const hits = (res.hits || []).filter((h) => h.kind === 'memory').slice(0, 5)
+    const relevant = new Set([ids[c.expect], ...(c.also || []).map((k) => ids[k])])
+    const rank = hits.findIndex((h) => relevant.has(h.id)) + 1
+    if (rank > 0) { recallHit += 1; rrSum += 1 / rank }
+    const irrelevant = hits.filter((h) => !relevant.has(h.id)).length
+    irrelevantSum += irrelevant / 5
+    charsSum += hits.length ? hits.reduce((n, h) => n + h.text.length, 0) / hits.length : 0
+    hitCount += 1
+    if (hits.some((h) => STALE.has(h.id))) staleInDefault += 1
 
-  rows.push({
-    q: c.q,
-    rank,
-    top1: hits[0] ? hits[0].id : '—',
-    score: hits[0] ? hits[0].score : 0,
-    irrelevant,
-    stale: hits.some((h) => STALE.has(h.id)) ? 'yes' : 'no',
-    answer: c.answer,
-  })
+    const closedOpts = { ...opts, includeClosed: true }
+    const closed = search(closedOpts)
+    const closedHits = (closed.hits || []).filter((h) => h.kind === 'memory').slice(0, 5)
+    if (closedHits.some((h) => STALE.has(h.id))) staleInClosed += 1
+
+    rows.push({
+      q: c.q,
+      rank,
+      top1: hits[0] ? hits[0].id : '—',
+      score: hits[0] ? hits[0].score : 0,
+      irrelevant,
+      stale: hits.some((h) => STALE.has(h.id)),
+      answer: c.answer,
+    })
+  }
+
+  return {
+    recall5: recallHit / CASES.length,
+    mrr: rrSum / CASES.length,
+    staleRecall: staleInDefault / CASES.length,
+    staleInIncludeClosedTop5: staleInClosed / CASES.length,
+    irrelevantRate: irrelevantSum / CASES.length,
+    avgCharsPerHit: hitCount ? charsSum / hitCount : 0,
+    rows,
+  }
 }
-
-const recall5 = recallHit / CASES.length
-const mrr = rrSum / CASES.length
-const staleRecall = staleInDefault / CASES.length
-const staleClosedRate = staleInClosed / CASES.length
-const irrelevantRate = irrelevantSum / CASES.length
-const avgChars = hitCount ? charsSum / hitCount : 0
 
 const pad = (s, n) => String(s).padEnd(n)
 const padL = (s, n) => String(s).padStart(n)
-console.log(pad('query', 18) + padL('rank', 5) + padL('score', 8) + padL('irr', 5) + padL('stale', 6) + '  answer')
-for (const r of rows) {
-  console.log(pad(r.q, 18) + padL(r.rank || '—', 5) + padL(Number(r.score || 0).toFixed(2), 8)
-    + padL(r.irrelevant, 5) + padL(r.stale, 6) + '  ' + r.answer)
+const fmt = (m) => ({
+  recall5: Number(m.recall5.toFixed(3)),
+  mrr: Number(m.mrr.toFixed(3)),
+  staleRecall: Number(m.staleRecall.toFixed(3)),
+  staleInIncludeClosedTop5: Number(m.staleInIncludeClosedTop5.toFixed(3)),
+  irrelevantRate: Number(m.irrelevantRate.toFixed(3)),
+  avgCharsPerHit: Number(m.avgCharsPerHit.toFixed(1)),
+  queries: CASES.length,
+})
+
+const base = runOnce(false)
+
+if (!WITH_VECTOR) {
+  console.log(pad('query', 18) + padL('rank', 5) + padL('score', 8) + padL('irr', 5) + padL('stale', 6) + '  answer')
+  for (const r of base.rows) {
+    console.log(pad(r.q, 18) + padL(r.rank || '—', 5) + padL(Number(r.score || 0).toFixed(2), 8)
+      + padL(r.irrelevant, 5) + padL(r.stale ? 'yes' : 'no', 6) + '  ' + r.answer)
+  }
+  const b = fmt(base)
+  console.log('')
+  console.log('Recall@5 ' + b.recall5 + ' ｜ MRR ' + b.mrr + ' ｜ 过时误召回 ' + b.staleRecall
+    + '（阈值 ' + THRESHOLDS.recall5 + ' / ' + THRESHOLDS.mrr + ' / ' + THRESHOLDS.stale + '）')
+  console.log('附带：includeClosed top5 旧卡出现率 ' + b.staleInIncludeClosedTop5
+    + ' ｜ 无关注入率 ' + b.irrelevantRate + ' ｜ 平均每条命中 ' + b.avgCharsPerHit + ' 字')
+  console.log(JSON.stringify(b))
+  rmSync(root, { recursive: true, force: true })
+  const pass = base.recall5 >= THRESHOLDS.recall5 && base.mrr >= THRESHOLDS.mrr && base.staleRecall <= THRESHOLDS.stale
+  process.exit(pass ? 0 : 1)
 }
 
-const summary = {
-  recall5: Number(recall5.toFixed(3)),
-  mrr: Number(mrr.toFixed(3)),
-  staleRecall: Number(staleRecall.toFixed(3)),
-  staleInIncludeClosedTop5: Number(staleClosedRate.toFixed(3)),
-  irrelevantRate: Number(irrelevantRate.toFixed(3)),
-  avgCharsPerHit: Number(avgChars.toFixed(1)),
-  queries: CASES.length,
+// ── --vector：同一评测集跑两遍 ──
+const vec = runOnce(true)
+const b = fmt(base)
+const v = fmt(vec)
+const vb = new Map(base.rows.map((r) => [r.q, r]))
+console.log(pad('query', 18) + padL('base', 6) + padL('vec', 6) + padL('Δirr', 7) + '  answer')
+for (const r of vec.rows) {
+  const br = vb.get(r.q)
+  console.log(pad(r.q, 18) + padL(br.rank || '—', 6) + padL(r.rank || '—', 6)
+    + padL(r.irrelevant - br.irrelevant, 7) + '  ' + r.answer)
 }
 console.log('')
-console.log('Recall@5 ' + summary.recall5 + ' ｜ MRR ' + summary.mrr + ' ｜ 过时误召回 ' + summary.staleRecall
-  + '（阈值 ' + THRESHOLDS.recall5 + ' / ' + THRESHOLDS.mrr + ' / ' + THRESHOLDS.stale + '）')
-console.log('附带：includeClosed top5 旧卡出现率 ' + summary.staleInIncludeClosedTop5
-  + ' ｜ 无关注入率 ' + summary.irrelevantRate + ' ｜ 平均每条命中 ' + summary.avgCharsPerHit + ' 字')
-console.log(JSON.stringify(summary))
-
+console.log('基线：Recall@5 ' + b.recall5 + ' ｜ MRR ' + b.mrr + ' ｜ 过时 ' + b.staleRecall
+  + ' ｜ 无关注入 ' + b.irrelevantRate + ' ｜ 平均 ' + b.avgCharsPerHit + ' 字')
+console.log('向量：Recall@5 ' + v.recall5 + ' ｜ MRR ' + v.mrr + ' ｜ 过时 ' + v.staleRecall
+  + ' ｜ 无关注入 ' + v.irrelevantRate + ' ｜ 平均 ' + v.avgCharsPerHit + ' 字')
+console.log('对比：ΔRecall ' + Number((v.recall5 - b.recall5).toFixed(3))
+  + ' ｜ ΔMRR ' + Number((v.mrr - b.mrr).toFixed(3))
+  + ' ｜ Δ无关注入 ' + Number((v.irrelevantRate - b.irrelevantRate).toFixed(3)))
+console.log(JSON.stringify({ baseline: b, vector: v }))
+console.log('阈值：' + JSON.stringify(THRESHOLDS))
 rmSync(root, { recursive: true, force: true })
-
-const pass = recall5 >= THRESHOLDS.recall5 && mrr >= THRESHOLDS.mrr && staleRecall <= THRESHOLDS.stale
+const pass = [base, vec].every((m) => m.recall5 >= THRESHOLDS.recall5 && m.mrr >= THRESHOLDS.mrr && m.staleRecall <= THRESHOLDS.stale)
+if (!pass) console.log('不达标：基线或向量有一项低于阈值（不改评测集）。')
 process.exit(pass ? 0 : 1)

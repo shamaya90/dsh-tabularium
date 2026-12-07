@@ -66,6 +66,6 @@ const navText = captured.nav ? captured.nav.text() : ''
 console.log(navText)
 console.log('\n字数：' + navText.length + '（上限 300）')
 
-const ok = captured.tools.size === 15 && stats.total > 0 && searchRes.count > 0 && navText.length > 0 && navText.length <= 300
+const ok = captured.tools.size === 17 && stats.total > 0 && searchRes.count > 0 && navText.length > 0 && navText.length <= 300
 console.log('\n自测结论：' + (ok ? '通过' : '不通过'))
 process.exit(ok ? 0 : 1)

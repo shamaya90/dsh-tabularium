@@ -3,11 +3,12 @@
  * v1.1 场景验证：只碰 tmpdir，绝不碰真实记忆根。
  *
  * 用法：node scripts/scenarios.mjs
- * 七组：整理 / 恢复 / 手动删除 / 并发写入与锁 / 崩溃注入 → recover / 自动隔离 / 检索质量。
+ * 九组：整理 / 恢复 / 手动删除 / 并发写入与锁 / 崩溃注入 → recover / 自动隔离 / 检索质量 / 冲突识别 / 向量旁路。
  * 子进程模式由本文件自己复用（--child-write / --child-lock / --child-crash）。
  */
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -23,6 +24,8 @@ import { pendingJournals, recoverJournal, hashPath } from '../lib/archive/journa
 import { acquireLock } from '../lib/core/lock.js'
 import { addRecord, forgetRecord, supersedeRecord } from '../lib/govern/write.js'
 import { search } from '../lib/retrieve/search.js'
+import { findConflicts } from '../lib/govern/conflict.js'
+import { vectorStatus } from '../lib/retrieve/vector.js'
 import { createTools } from '../lib/index.js'
 import { saveSettings } from '../lib/archive/settings.js'
 
@@ -72,6 +75,10 @@ let pass = 0
 let fail = 0
 function check(ok, label, detail = '') {
   if (ok) { pass += 1; console.log('  PASS ' + label) } else { fail += 1; console.log('  FAIL ' + label + (detail ? ' — ' + detail : '')) }
+}
+
+function hashJson(obj) {
+  return createHash('sha256').update(JSON.stringify(obj)).digest('hex')
 }
 
 function tmpRoot(prefix) {
@@ -278,6 +285,113 @@ console.log('=== Scenario 7: 检索质量（20 条卡片，含遗忘 / 覆盖 / 
   const scored = top('电脑')
   check(scored.length > 0 && scored.every((h) => typeof h.score === 'number' && h.score >= 0 && h.score <= 1), 'hits 带 0–1 的 score')
   check(idsOf('完全不存在的东西').length === 0, '无关查询不硬凑结果')
+}
+
+console.log('=== Scenario 8: 冲突识别（12 条卡片：4 对 + 4 条无关） ===')
+{
+  const root = tmpRoot('tabu-sc-conflict')
+  fixtures.push(root)
+  mkdirSync(join(root, '记忆库'), { recursive: true })
+  const add = (text, kind, confidence = 'A') => {
+    const r = addRecord(root, { text, kind, confidence })
+    if (!r.ok) throw new Error(r.note)
+    return r.id
+  }
+  const factOld = add('项目的默认模型是 gpt-6', '知识')
+  const factNew = add('项目的默认模型改成 gpt-7', '知识')
+  const prefOld = add('喜欢用深色主题', '偏好')
+  const prefNew = add('不喜欢用深色主题', '偏好')
+  const progOld = add('进度：检索改造中', '进度')
+  const progNew = add('进度：检索改造完成', '进度')
+  const contraA = add('服务器上可以跑 Docker', '知识')
+  const contraB = add('服务器上不可以跑 Docker', '知识')
+  const unrelated = [
+    add('今天下雨了，没出门', '事件'),
+    add('冰箱里还有两个鸡蛋', '事件'),
+    add('书架的第三层是旧杂志', '知识'),
+    add('楼下的咖啡店周一休息', '知识'),
+  ]
+  check(true, '造了 12 条卡片（4 对 + 4 条无关）')
+
+  const file = join(root, '记忆库', '记忆.jsonl')
+  const readRows = () => readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse)
+  const hashRows = (rows) => new Map(rows.map((r) => [r.id, hashJson(r)]))
+  const beforeRows = readRows()
+  const beforeHashes = hashRows(beforeRows)
+
+  const pairs = findConflicts(beforeRows)
+  const cats = new Set(pairs.filter((x) => x.isConflict).map((x) => x.category))
+  check(cats.has('fact_update'), '事实更新被识别')
+  check(cats.has('preference_change'), '偏好变化被识别')
+  check(cats.has('contradiction'), '矛盾被识别（needs_human）')
+  const prog = pairs.find((x) => x.category === 'project_progress')
+  check(Boolean(prog) && prog.isConflict === false, '进度推进不算冲突')
+  check(pairs.some((x) => x.category === 'contradiction' && x.needs_human === true), '矛盾标 needs_human')
+  check(pairs.every((x) => x.similarity >= 0.45 && x.similarity <= 1), '相似度都在 0.45–1')
+  for (const id of unrelated) {
+    check(pairs.every((x) => x.a.id !== id && x.b.id !== id), '无关卡片不报冲突：' + id.slice(0, 8))
+  }
+
+  const cfg = resolveConfig({ root, sessionsRoot: join(root, 'sessions'), projcacheRoot: join(root, 'proj') })
+  const addTool = createTools(root, cfg).find((t) => t.name === 'mem_add')
+  const draft = await addTool.execute({ text: '项目的默认模型改成 gpt-9', kind: '知识', confidence: 'B' })
+  check(draft.ok === true, 'mem_add 照常写入（不阻断）')
+  check(Array.isArray(draft.conflicts) && draft.conflicts.length > 0, 'mem_add 返回冲突建议')
+  const afterRows = readRows()
+  let unchanged = true
+  for (const [id, h] of beforeHashes) {
+    const row = afterRows.find((x) => x.id === id)
+    if (!row || hashJson(row) !== h) { unchanged = false; break }
+  }
+  check(unchanged, '旧卡一行没改（前后哈希一致）')
+  check(afterRows.some((x) => x.id === draft.id), '新卡写进去了')
+}
+
+console.log('=== Scenario 9: 向量旁路（关 = 1.3；开 = 不崩、不过时；失败回退） ===')
+{
+  const root = tmpRoot('tabu-sc-vector')
+  fixtures.push(root)
+  mkdirSync(join(root, '记忆库'), { recursive: true })
+  const add = (text, kind, confidence = 'A') => {
+    const r = addRecord(root, { text, kind, confidence })
+    if (!r.ok) throw new Error(r.note)
+    return r.id
+  }
+  const rel1 = add('检索质量通过 bigram 提升', '知识')
+  const rel2 = add('检索质量要做评测，Recall 和 MRR 都看', '知识')
+  const rel3 = add('检索排序用 hybrid，匹配占 0.55', '知识')
+  const prog = add('进度：检索改造完成', '进度')
+  const pref = add('偏好：报告要短', '偏好')
+  const other1 = add('今天下雨了', '事件')
+  const other2 = add('冰箱里有两个鸡蛋', '事件')
+  const other3 = add('书架的第三层是旧杂志', '知识')
+  const other4 = add('楼下的咖啡店周一休息', '知识')
+  const other5 = add('插件更新前先备份', '知识')
+  const staleGone = add('忘掉的事：旧检索脚本在 C 盘', '知识')
+  const staleOld = add('旧事实：检索只能用 includes', '知识')
+  forgetRecord(root, { key: staleGone })
+  supersedeRecord(root, { old: staleOld, new: rel1 })
+  check(true, '造了 12 条卡片（含 2 条过时）')
+
+  const off1 = search({ root, q: '检索', scope: 'memory', budget: 4000 })
+  const off2 = search({ root, q: '检索', scope: 'memory', budget: 4000 })
+  check(JSON.stringify(off1.hits) === JSON.stringify(off2.hits), '关：两次结果逐字节一致')
+  check(off1.vectorUsed === undefined, '关：不带 vectorUsed')
+  check(existsSync(join(root, '.work', 'vectors.json')) === false, '关：不建向量缓存')
+
+  const on = search({ root, q: '检索', scope: 'memory', budget: 4000, vector: true, vectorWeight: 0.25 })
+  check(on.vectorUsed === true, '开：vectorUsed = true')
+  const onIds = on.hits.filter((h) => h.kind === 'memory').slice(0, 5).map((h) => h.id)
+  check(onIds.includes(rel1) || onIds.includes(rel2) || onIds.includes(rel3), '开：相关卡仍在 top5')
+  check(!onIds.includes(staleGone) && !onIds.includes(staleOld), '开：top5 不含过时卡')
+  check(vectorStatus(root).exists === true, '开：建了 .work/vectors.json')
+
+  const fb = search({ root, q: '检索', scope: 'memory', budget: 4000, vector: true, vectorWeight: 0.25, embedCmd: 'definitely-no-such-command-xyz' })
+  check(fb.vectorUsed === true, '外部命令失败：仍然返回 vectorUsed')
+  const st = vectorStatus(root)
+  check(st.source === 'hashing' && st.fallbacks > 0, '外部命令失败：回退 hashing 并记 fallbacks', JSON.stringify(st))
+  const fbIds = fb.hits.filter((h) => h.kind === 'memory').slice(0, 5).map((h) => h.id)
+  check(!fbIds.includes(staleGone) && !fbIds.includes(staleOld), '失败回退后 top5 仍不含过时卡')
 }
 
 for (const p of fixtures) { try { rmSync(p, { recursive: true, force: true }) } catch { /* 清不掉算了 */ } }

@@ -44,9 +44,9 @@ DeepSeek Harness 的本地长期记忆插件：记忆就是一堆能直接打开
 ```bash
 git clone https://github.com/<org>/dsh-tabularium.git
 cd dsh-tabularium
-node --test                 # 257 项；全在 %TEMP% 的假 home 里跑，不碰真实记忆
-node scripts/scenarios.mjs  # 七组真实场景（tmpdir）
-node scripts/eval-recall.mjs # 15 条检索评测（tmpdir）
+node --test                 # 272 项；全在 %TEMP% 的假 home 里跑，不碰真实记忆
+node scripts/scenarios.mjs  # 九组真实场景（tmpdir）
+node scripts/eval-recall.mjs --vector  # 15 条评测，基线 vs 向量（tmpdir）
 node test/client.smoke.mjs  # 客户端模块冒烟
 ```
 
@@ -54,6 +54,33 @@ node test/client.smoke.mjs  # 客户端模块冒烟
 - 本地调试用 `pnpm add file:<仓库路径>` 装进 profile，改完重启 DSH 生效。
 - `cordis.patch.yml` 的 `dsh.bundle.patch` 是相对路径（`./cordis.patch.yml`），npm 安装和 `file:` 安装都成立。
 - `scripts/probe-*.mjs` 是本机调试用的小工具（读已装的 DSH 或 projcache），不参与测试、也不发布。
+
+## v2.0.0 向量检索（可选，默认关）（2026-12-07）
+
+- **默认关，旁路**：关着时检索路径与 v1.3 完全一致（单测有快照断言，且不会创建 `.work/vectors.json`）。开：设置 `vectorSearch: true`，或 `mem_search` 传 `vector: true`，或面板条目页勾「向量检索（本地，默认关）」。
+- **零依赖**：默认嵌入是 256 维 bigram/词 FNV-1a hashing 向量，L2 归一化。**它衡量词面重合，不是语义相似**——同义词仍靠 `synonyms.json`，别指望它理解「电脑」和「机器」。
+- **可选外部嵌入**：设置 `vectorEmbedCmd`（或环境变量 `TABU_EMBED_CMD`）填一个本地命令；命令从 stdin 读文本，stdout 回 256 个数字的 JSON 数组，例如：
+  ```bash
+  export TABU_EMBED_CMD='node /path/to/embed.cjs'
+  ```
+  调用失败（非 0 退出、超时、JSON 不合法、长度不是 256）会自动退回 hashing，失败次数记在 `.work/vectors.json` 的 `fallbacks` 和 `vectorStatus()` 里。
+- **融合**：开时卡片分 = `(1-w) × 原一致性分 + w × 余弦`，`w = vectorWeight`（默认 0.25，范围 0–0.5）。`mem_search` 返回值带 `vectorUsed`。
+- **缓存**：`<记忆根>/.work/vectors.json`，字段 `version / dim / source / embedCmd / builtAt / mtime / fallbacks / items`；`记忆.jsonl` mtime 或命令变了就重建。
+- **评测**（`node scripts/eval-recall.mjs --vector`，同一 15 条评测集）：
+  - 基线：Recall@5 1 ｜ MRR 0.956 ｜ 过时 0 ｜ 无关注入 0.12 ｜ 平均 16.6 字
+  - 向量：Recall@5 1 ｜ MRR 0.956 ｜ 过时 0 ｜ 无关注入 0.12 ｜ 平均 16.6 字
+  - 对比：ΔRecall 0 ｜ ΔMRR 0 ｜ Δ无关注入 0。**未达到 audit 计划的 MRR +15%**——这版 hashing 是词面向量，评测集里同义/语义改写少，所以没提升；要语义召回得接外部嵌入命令。
+
+## v1.3.0 冲突识别与合并建议（2026-12-07）
+
+- **检测**（`lib/govern/conflict.js`）：active 卡片两两比 tokenize 的 bigram 相似度（Dice，阈值 0.45）；n ≤ 200 全量，超过用 bigram 倒排取候选、上限 500 对。排除同 id、不同 tier 且无共同实体、纯时间戳差异。
+- **四分类**（只给建议，不改数据）：
+  - `fact_update`：同一实体，数值/日期/版本号/路径不同，且能判断新旧 → 建议 supersede。
+  - `preference_change`：两张都是偏好，主题相同、取向相反或取值变了 → 建议 supersede，note 写「偏好变了，不是错」。
+  - `project_progress`：进度/计划卡，旧的更早、新的有推进标记或数字变大 → 不算冲突，建议追加一条、旧的不动。
+  - `contradiction`：否定词相反，或数值矛盾且判断不了新旧 → `needs_human: true`，不建议自动覆盖。
+- **暴露**：`mem_add` 返回 `conflicts`（最多 3 条，不阻断写入）；`mem_conflicts`（第 17 个工具，只读）扫全库分组列出；`mem_stats` 加冲突计数；面板「条目」页顶部提示，点开走 `/conflicts`。
+- **测试**：单测 5 条 + 面板 1 条；scenarios 第 8 组。
 
 ## v1.2.0 检索质量 + 分层 + 评测（2026-12-07）
 
@@ -681,7 +708,7 @@ dsh plugin --profile desktop add dsh-tabularium
 ## 验收（自己跑）
 
 ```powershell
-node --test                        # 257 项全过：v0.8 的 7 个纯判定 + 4 个设置键 + 5 个读占用 + 6 个巡检 + 1 个状态工具 + 1 个日志滚动 + 3 个接口用例，v0.9 的 14 个新开会话用例，v0.9.1/0.9.4 的 16 个判定/忙闲/整理占用用例（忙闲只展示、不拦触发），v0.9.2/0.9.3 的 9 个范围/提示词用例 + 5 个 apply keep 覆盖用例，v0.9.5 的 14 个大任务信号用例，v0.10.0 的 13 个多保留会话用例 + 2 个接口用例 + 1 个面板展开冒烟，v0.11.0/0.12.0 的 18 个模型选择/探测/efforts 用例，v1.0.0 的 5 个空环境首次安装用例 + v1.0.1 的 /overview 与面板用例 + v1.0.5 的 10 个安全用例（空 keep 拒绝、受保护会话、id 扩宽与碰撞、跨盘校验、YAML 校验）+ v1.0.6 的 5 个自动保护开关用例，加原有的隔离区/归档/删除/写入/检索/注入
+node --test                        # 272 项全过：v0.8 的 7 个纯判定 + 4 个设置键 + 5 个读占用 + 6 个巡检 + 1 个状态工具 + 1 个日志滚动 + 3 个接口用例，v0.9 的 14 个新开会话用例，v0.9.1/0.9.4 的 16 个判定/忙闲/整理占用用例（忙闲只展示、不拦触发），v0.9.2/0.9.3 的 9 个范围/提示词用例 + 5 个 apply keep 覆盖用例，v0.9.5 的 14 个大任务信号用例，v0.10.0 的 13 个多保留会话用例 + 2 个接口用例 + 1 个面板展开冒烟，v0.11.0/0.12.0 的 18 个模型选择/探测/efforts 用例，v1.0.0 的 5 个空环境首次安装用例 + v1.0.1 的 /overview 与面板用例 + v1.0.5 的 10 个安全用例（空 keep 拒绝、受保护会话、id 扩宽与碰撞、跨盘校验、YAML 校验）+ v1.0.6 的 5 个自动保护开关用例，加原有的隔离区/归档/删除/写入/检索/注入
 node scripts/probe-pressure.mjs    # 只读：从 session_projcache 打一份真实的 contextPressure 快照
 node scripts/probe-agents.mjs      # 只读：从本机 DSH（asar / checkout）打出 agents.create 的真实签名与返回形状
 node test/selftest-quarantine.mjs  # 假 home：造两批隔离区 → 列表 → 还原一个 → 再列表，打印树和动作

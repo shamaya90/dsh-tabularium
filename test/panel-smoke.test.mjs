@@ -28,6 +28,7 @@ const SETTINGS = {
   tidyAllOthers: false,
   autoProtectCurrent: true,
   autoQuarantineArchived: false,
+  vectorSearch: false,
   file: 'C:\\fake\\整理设置.json',
   exists: true,
 }
@@ -69,7 +70,26 @@ function makeFetch() {
     if (u.includes('/tabularium/overview')) return reply(OVERVIEW)
     if (u.includes('/tabularium/entries')) return reply({ ok: true, rows: ENTRIES, total: ENTRIES.length })
     if (u.includes('/tabularium/search')) return reply({ ok: true, hits: HITS, truncated: true, remaining: 4, used: 900 })
-    if (u.includes('/stats')) return reply({ ok: true, total: 2, active: 2, forgotten: 0, superseded: 0, byKind: { 偏好: 1, 事件: 1 }, byConf: { A: 1, B: 1 }, avgClarity: 0.7 })
+    if (u.includes('/stats')) return reply({ ok: true, total: 2, active: 2, forgotten: 0, superseded: 0, byKind: { 偏好: 1, 事件: 1 }, byConf: { A: 1, B: 1 }, avgClarity: 0.7, conflicts: { total: 2, byCategory: { fact_update: 2 } } })
+    if (u.includes('/tabularium/conflicts')) {
+      return reply({
+        ok: true,
+        total: 2,
+        byCategory: { fact_update: 2 },
+        groups: [{
+          category: 'fact_update',
+          label: '事实更新',
+          items: [{
+            a: { id: 'm-1', text: '默认模型是 gpt-6', kind: '知识' },
+            b: { id: 'm-2', text: '默认模型改成 gpt-7', kind: '知识' },
+            similarity: 0.8,
+            suggestion: '建议用新的覆盖旧的（supersede），历史保留',
+            needs_human: false,
+            reason: '同一实体',
+          }],
+        }],
+      })
+    }
     if (u.includes('/archive/settings')) return reply({ ok: true, settings: SETTINGS })
     if (u.includes('/tabularium/sessions')) return reply({ ok: true, sessions: SESSIONS })
     if (u.includes('/tabularium/models')) {
@@ -396,6 +416,47 @@ test('v0.12.1：三个页签；条目页空查询打 /entries，输入打 /searc
   el = await settle(Panel)
   assert.match(textOf(el), /出处：记忆卡片 第 3 行/)
   assert.match(textOf(el), /复制出处/)
+})
+
+test('v1.3：条目页冲突提示，点开走 /conflicts', async () => {
+  const { Panel, settle, calls } = boot()
+  let el = await settle(Panel)
+  const tab = find(el, (n) => typeof n.props.onClick === 'function' && textOf(n).trim() === '条目')[0]
+  assert.ok(tab, '要有「条目」页签')
+  tab.props.onClick({ type: 'click' })
+  el = await settle(Panel)
+  el = await settle(Panel)
+  assert.match(textOf(el), /2 条可能是冲突，点这里看/)
+
+  const hint = find(el, (n) => typeof n.props.onClick === 'function' && textOf(n).includes('条可能是冲突'))[0]
+  assert.ok(hint, '提示行要可点')
+  hint.props.onClick({ type: 'click' })
+  el = await settle(Panel)
+  assert.match(textOf(el), /事实更新/)
+  assert.match(textOf(el), /建议用新的覆盖旧的/)
+  assert.ok(calls.some((c) => c.u.includes('/conflicts')), '要点 /conflicts')
+})
+
+test('v2.0：条目页向量检索勾选，默认关，点开写设置', async () => {
+  const { Panel, settle, calls } = boot()
+  let el = await settle(Panel)
+  const tab = find(el, (n) => typeof n.props.onClick === 'function' && textOf(n).trim() === '条目')[0]
+  assert.ok(tab, '要有「条目」页签')
+  tab.props.onClick({ type: 'click' })
+  el = await settle(Panel)
+  el = await settle(Panel)
+  assert.match(textOf(el), /向量检索（本地，默认关）/)
+  const label = find(el, (n) => n.type === 'label' && textOf(n).includes('向量检索（本地，默认关）'))[0]
+  assert.ok(label, '要有向量检索的 label')
+  const box = find(label, (n) => n.type === 'input' && n.props.type === 'checkbox')[0]
+  assert.ok(box, '要有复选框')
+  assert.equal(box.props.checked, false, '默认关')
+  box.props.onChange({ target: { checked: true } })
+  el = await settle(Panel)
+  assert.ok(calls.some((c) => c.method === 'POST' && c.u.includes('/archive/settings')), '要写设置')
+  const label2 = find(el, (n) => n.type === 'label' && textOf(n).includes('向量检索（本地，默认关）'))[0]
+  const box2 = find(label2, (n) => n.type === 'input' && n.props.type === 'checkbox')[0]
+  assert.equal(box2.props.checked, true, '点开要变勾上')
 })
 
 test('v1.0.1：概览「文件在哪」列出路径、大小、还没建和迁移提示', async () => {

@@ -1,5 +1,26 @@
 # Changelog
 
+## 2.0.0 — 2026-12-07
+
+- 可选本地向量检索（默认关，旁路）：`lib/retrieve/vector.js`，默认 256 维 bigram/词 FNV-1a hashing 向量（L2 归一化）。**这是词面相似，不是语义嵌入**。
+- 外部嵌入：`TABU_EMBED_CMD` 或设置 `vectorEmbedCmd`，stdin 收文本、stdout 回 256 个数字的 JSON 数组；失败自动退回 hashing，并记 `fallbacks`。
+- 索引缓存 `<记忆根>/.work/vectors.json`（version/dim/source/embedCmd/mtime/items）；`记忆.jsonl` mtime 或命令变了就重建。
+- 融合：开时卡片分 = (1-w)·一致性分 + w·余弦（w 默认 0.25，范围 0–0.5）；关时检索路径与 1.3 一致（单测有快照断言，且关着不建缓存）。
+- `mem_search` 加可选 `vector`；返回 `vectorUsed`。面板条目页加「向量检索（本地，默认关）」勾选。
+- `scripts/eval-recall.mjs --vector`：同一 15 条评测集跑两遍。
+  - 基线：Recall@5 1 ｜ MRR 0.956 ｜ 过时 0 ｜ 无关注入 0.12 ｜ 平均 16.6 字
+  - 向量：Recall@5 1 ｜ MRR 0.956 ｜ 过时 0 ｜ 无关注入 0.12 ｜ 平均 16.6 字
+  - 对比：ΔRecall 0 ｜ ΔMRR 0 ｜ Δ无关注入 0。**没有达到 audit 里「MRR +15%」的预期**；hashing 只抓词面重合，同义/语义召回要靠外部命令，如实写明。
+- 测试 272 项；scenarios 第 9 组「向量旁路」。
+
+## 1.3.0 — 2026-12-07
+
+- 新增 `lib/govern/conflict.js`：active 卡片两两比 bigram 相似度（Dice，阈值 0.45），n>200 用倒排取候选、上限 500 对；排除同 id、不同 tier 且无共同实体、纯时间戳差异。
+- 四分类（只给建议，不改数据）：`fact_update` / `preference_change` / `project_progress`（不算冲突，建议追加）/ `contradiction`（needs_human）。
+- `mem_add` 返回 `conflicts`（最多 3 条，不阻断写入）；新增第 17 个只读工具 `mem_conflicts`；`mem_stats` 加冲突计数（按类别）。
+- 面板「条目」页顶部加冲突提示，点开走 `/conflicts` 分组清单。
+- 单测 5 条 + 面板 1 条；scenarios 第 8 组「冲突识别」。
+
 ## 1.2.0 — 2026-12-07
 
 - 中文检索：`lib/retrieve/tokenize.js`（中文 bigram、英文/数字整词）+ `synonyms.json`（35 组），`matchScore` 给 0–1 分（0.85 命中比例 + 0.15 完整短语，同义词命中按 0.7）。

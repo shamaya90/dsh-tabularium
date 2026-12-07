@@ -1,6 +1,6 @@
 {
   "name": "dsh-tabularium",
-  "version": "1.2.0",
+  "version": "2.0.0",
   "private": false,
   "description": "本地长期记忆与归档（档房）：检索、写入治理、每轮记忆导航、会话清单 / 归档 / 隔离区，以及上下文到阈值自动排整理。默认路径跟随 ~/.dsh，可用 TABULARIUM_ROOT 覆盖。",
   "type": "module",
