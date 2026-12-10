@@ -1,5 +1,116 @@
 # Changelog
 
+## 2.6.0 — 2026-12-10
+
+认知层拆成独立插件 `dsh-cognition`，本插件回到 **17 个工具**。
+
+- 移走：`lib/cognition/` 整个目录（config / types / l0-reader / store / evidence / claims / relations / conflicts / decisions）和 5 个认知测试文件，落到 `D:\\杂\\dsh-cognition`。
+- `lib/index.js`：删掉 10 个 `mem_cog_*` 工具、`session/event` 证据钩子、相关 import 与头部清单里的名字；其余工具与行为一个字节没改。
+- 认知层的 `_cog_` 数据目录（`<记忆根>/认知`）不再由本插件创建；新插件的 sidecar 默认 `~/.dsh/cognition`，L0 只读 `~/.dsh/tabularium`。
+- 测试回到 342 项（本插件）；认知层 49 项测试搬到新仓库独立跑。scenarios 仍是 13 组 133 项。
+
+## 2.5.4 — 2026-12-10
+
+Phase 4：L4 决策门（只写决策，不注入任何上下文）。
+
+- `lib/cognition/decisions.js`：
+  - `RULE_VERSION = 'decision-v1'`；`decide(cfg, {claimIds?, task?, scope?, budgetChars?, now?})` 七条规则**固定优先级、命中即停**：`privacy_blocked` → `status_closed` → `active_conflict`（复用 Phase 3 的 `detectConflicts`）→ `weak_evidence`（inferred 或没有 user_quote）→ `stale`（validTo 早于 now）→ `explicit_and_current` → `unknown_quality`。
+  - 排序分（只决定预算先后）：断言类型权重 explicit / human_confirmed 3、extracted 2、inferred 1、其余 1；+ 证据数 × 0.1；+ 最近 30 天 +0.2。score 降序，同分按 claim_id 升序（同一输入顺序确定）。
+  - 预算：按上述顺序累加 `text.length`，已判 IGNORE 的不占；一旦超 `budgetChars`（默认 600），这一条和后面的都改成 `IGNORE / over_budget`。
+  - 每行带 `decision_id`（`dec_` + `sha256(claimId+decision+ruleVersion+decidedAt)` 前 32）、`claim_id`、`decision`、`reasons[{code, why}]`、`scope`、`rule_version`、`decided_at`、`budget_chars`、`task`（截 120）、`score`。
+  - `appendDecisions`（锁 + 追加 `decisions.jsonl` + 回读核验）、`readDecisions`（只读）。
+- Phase 2 欠账：`appendClaim` 现在**自己在同一次锁里**写 `created` 事件（工具层不再补第二遍）。
+- 两个工具（第 26–27 个）：`mem_cog_decide`（写）、`mem_cog_decisions`（只读）。默认关时都返回 disabled / 空，不建目录。
+- 测试 380 项；scenarios 13 组 133 项。
+
+## 2.5.3 — 2026-12-10
+
+Phase 3：关系层（L3）与冲突检测（只读）。
+
+- `lib/cognition/relations.js`：`relationIdOf`（`sha256(from + NUL + type + NUL + to)` 前 32 位 + `rel_`）、`buildRelation`（8 种类型直接 import `RELATION_TYPES`，不另抄；拒绝 `bad_type / self_loop / missing_claim / no_evidence`；`contradicts` / `supersedes` 至少一条证据不是 `model_inference`）、`appendRelation`（锁 + 追加 `relations.jsonl` + 回读核验 + duplicate）、`readRelations`。同 from/type/to 幂等；反向是另一条，允许。
+- `lib/cognition/conflicts.js`：`detectConflicts`（**只读，不写库**）三条规则 —— R1 已有 `contradicts` 关系必报；R2 `subject + predicate + scope` 相同、`object` 不同；R3 两条 `preference` 同 subject、取值不同、`validFrom/validTo` 区间**重叠**（缺省当无穷；不重叠不报）。输出按 `rule` 分组，每对带中文 `why` 与 `suggestedType: contradicts`。
+- 三个工具（第 23–25 个）：`mem_cog_relations`（只读，from/to/type/limit）、`mem_cog_relation_add`（写）、`mem_cog_conflicts`（只读）。默认关时三者都返回「认知层未启用」，不建目录。
+- 测试 371 项；scenarios 13 组 133 项。
+
+## 2.5.2 — 2026-12-10
+
+Phase 2：claim 层（L2）与历史 —— 只追加，不改旧行。
+
+- `lib/cognition/claims.js`：
+  - `claimIdOf`：`sha256(text + NUL + 排序后的 evidenceIds)` 前 32 位，`cl_` 前缀；同文本同证据 → 同 id。
+  - `buildClaim`（纯函数）：explicit **必须**至少有一条 `user_quote + authorship=user` 证据，否则 `explicit_without_user_quote`；其余拒绝原因 `empty_text / text_too_long / no_evidence / bad_assertion_type / bad_kind / evidence_not_found`；`kind` 默认 `fact`，初始状态一律 `candidate`。
+  - `appendClaim`：锁 → 追加 `claims.jsonl` → 回读核验行数 +1 → 同 id 返回 `duplicate`。
+  - `appendClaimEvent`：追加 `events.jsonl`（`created / status_changed / evidence_added / retracted / forgotten`）。
+  - `setClaimStatus`：状态机写死 —— `candidate→supported|disputed|retracted|forgotten`、`supported→disputed|retracted|superseded|forgotten`、`disputed→supported|retracted|superseded|forgotten`、`retracted→forgotten`、`superseded→forgotten`、`forgotten` 终态；非法转移一行都不写。
+  - `readClaims` / `getClaim`：状态按事件折叠，最后一个 `status_changed` 为准；claims.jsonl 的旧行永远保持 `candidate`。
+- 三个工具（第 20–22 个）：`mem_cog_claims`（只读，status / kind / limit 过滤）、`mem_cog_claim_add`（buildClaim + appendClaim + `created` 事件；重复建返回 `duplicate`）、`mem_cog_claim_status`（走状态机，只追加事件）。默认关时三者都不建目录。
+- 测试 360 项；scenarios 13 组 133 项。
+
+## 2.5.1 — 2026-12-10
+
+Phase 1：证据层（L1）——只抓「他本人说的原话」。
+
+- `lib/cognition/evidence.js`：`evidenceIdOf`（`sha256(sessionId + NUL + seq + NUL + text)` 前 32 位，重放同一条消息得同一个 id）、`buildUserEvidence`（纯函数；判据是 `data.source.kind === 'user'`，不是 `origin`；拒绝原因固定四枚举 `not_user_message / not_user_origin / empty_text / no_source`）、`appendEvidence`（锁目录 = sidecar 目录、purpose `cognition`；同 id 不重复写；追加后回读核验行数 +1；`enabled=false` 直接 `disabled`，不建目录；所有失败都在内部吃掉，返回 `error`）、`readEvidence` / `findEvidence`。
+- `lib/index.js`：注册 `session/event` 监听（`ctx.on`）。只有 `user/message` 且 `data.source.kind === 'user'` 才记；`cognition.enabled` 为假只算不写；整个回调 try/catch，任何异常只 `logger.warn`，不影响宿主。
+- 新工具 `mem_cog_evidence`（第 19 个，只读）：`{total, shown, items:[{id, kind, authorship, sessionId, seq, capturedAt, preview}]}`，`limit` 默认 20（1–200）；禁用时返回空 +「认知层未启用」，不建目录。
+- 测试 350 项；scenarios 13 组 133 项。
+
+## 2.5.0 — 2026-12-10
+
+Phase 0：认知层**只读骨架**，默认关，不写 L0、不建目录、不接注入。
+
+- `lib/cognition/config.js`：`COGNITION_DEFAULTS` / `resolveCognitionConfig(raw)` —— `enabled: false`、`storeDir: <记忆根>/认知`、`captureOrigin: ['user']`、`budgetChars: 600`（clamp 100–4000，非法值退回默认，不抛）。
+- `lib/cognition/types.js`：`SCHEMA_VERSION`、`CLAIM_TYPES`(7)、`CLAIM_STATUS`(6)、`RELATION_TYPES`(8：supports / contradicts / refines / supersedes / depends_on / derived_from / condition_of / alternative_to)、`DECISIONS`(4)、`FEEDBACK_KINDS`(7：helpful / harmful / stale / incorrect / conflict / unused / unknown)、`REVIEW_ACTIONS`(2：用户撤回 / 人工审核，不混进反馈信号) + evidence / claim / relation / decision / injection / feedback 六个 typedef；只有常量，没有逻辑。
+- `lib/cognition/l0-reader.js`：只读适配器 —— `listRecords`（逐行解析，坏行计数）、`digestL0`（关键文件 + 日记逐个 sha256，再整体 sha256；排序只按相对路径）、`peek`（前 N 条精简视图，text 截 80 字）。整份文件不含任何写盘调用，测试里有源码守卫。
+- `lib/cognition/store.js`：`storeDirOf` / `ensureStore`（`enabled=false` 什么都不建；开了只建目录不建文件）/ `listLedgers`（7 个账本的行数，文件不存在算 0）。
+- 新工具 `mem_cog_status`（第 18 个，只读，入参空对象）：`enabled` / `storeDir` / `storeExists` / `l0: {records, badLines, hash, files}` / `ledgers` / `note`；默认关时 note 写「认知层未启用」，且调用不会建目录。
+- 测试 342 项；scenarios 13 组 133 项。
+
+## 2.4.1 — 2026-12-10
+
+- 注入加两块，默认预算 400 → **520** 字（截断逻辑不变）：
+  - `· 他是谁：` —— 读 `关系.md` 的 `## 他是谁`，取前 3 条 `- ` 列表项，去 markdown 记号后每条截 26 字，用「；」连成一行（整行 ≤120 字，超了从第三条开始丢）；没有这一节 / 没有关系.md 就整行不输出，不报错。
+  - `· 待复核：` —— 记忆库里清晰度最低的一条 active，清晰度 < 0.5 才给，文本截 40 字，括号里写两位小数的清晰度；没有就整行不输出。清晰度用 `lib/core/schema.js` 的 `effectiveClarity`（和 mem_stats / mem_list 同一套），没有另写公式。
+- 新增 `test/v2.4.1-inject-relation.test.mjs` / `test/v2.4.1-inject-pending.test.mjs`；旧断言里 300 / 400 字上限按 520 更新（memory / v1.2 / v2.4-inject-recent / selftest）。
+- 测试 330 项；scenarios 13 组 133 项。
+
+## 2.4.0 — 2026-12-10
+
+- 每轮注入的记忆导航从 ≤300 字加到 **≤400 字**，并列出**最近三天日记**（日期 + 首行，续行用全角空格缩进）；只有一篇时输出跟旧版逐字一致，某篇读不到就跳过那一行。
+- 归档后**自检**（`verifyArchive`）：原文 jsonl 非空行数与事件数差 > 1、或 md 转写小于 `max(64, events × 8)` 字节 → 抛错；比例不封顶（封顶会放走长会话的截断），消息带会话 id / 事件数 / 实际行数 / 实际阈值，半成品与原会话都不动。自检通过才在当天清单那位会话的 entry 里记 `verified: true`（不过就留 `verified: false`），返回值也带 `verified: true`。
+- apply 加**归档前置检查**，按三档判归档件：清单里 `verified: true` → 直接放行；老归档（清单里没这个会话，或 entry 没有 `verified` 字段）→ 降级宽检（jsonl > 1024 字节、md 非空）并在 note 里注明「这条归档没做过自检」；自检没过（`verified: false`）、清单说过了但文件没了、宽检也不满足 → 整次拒绝，提示先重跑 `mem_archive_session`。只有「有轮数、不是子代理 / 空会话」的会话才要归档件；轮数读不到（缺 projcache / 坏 JSON）按"要归档"处理，不默认豁免。
+- `mem_stats` 加 `pendingReview`（active 且清晰度 < 0.5，按清晰度升序，最多 20 条），概要里加一句「待复核 N 条（清晰度 < 0.5）」。
+- 测试 325 项；scenarios 13 组 133 项。
+
+## 2.3.0 — 2026-12-09
+
+- 自动整理**改派子代理**：新建的整理会话挂到触发它的旧会话下（`meta.parentSession` = 旧会话 id、`origin='subagent'`、`delegationDepth` = 父深度 + 1，跟 DSH 的 childSessionMeta 同形）；旧主会话不再收整理结果消息，只收完成通知。
+- 归档计划里子代理单独归类（projcache / header 的 `parentSession`、`origin='subagent'` 都认）；它们不是主线内容，删掉时不按"有内容的会话"要求归档件。
+
+## 2.2.0 — 2026-12-09
+
+- 自动整理新建会话**继承旧会话的 `agentPreset`**（`meta.agentPreset`）：旧会话是 `ptc` 就继续用 `ptc`；读不到就不传，交给宿主按默认走。
+- `agentPreset` 的读法有三条路（会话对象字段 / header / 投影），哪条都读不到就当空串，不抛错。
+
+## 2.1.1 — 2026-12-08
+
+- 自动整理的提示词加第 5 步：收尾时对 `~/.dsh/AGENTS.md` 做一次去重（合并重复规则、细节指针化）；禁语、硬规则、删除安全条款不删，改前备份 `AGENTS.md.bak-<YYYYMMDD>`。
+- `_整理规则.md` 收尾一节同步这一条，手动的记忆整理也走同一套。
+## 2.1.0 — 2026-12-07
+
+自动整理开出来的新会话可以挂到指定工作区（可选；默认不挂，跟以前一样落「未分组」）。
+
+- 新设置 `autoTidyWorkspaceId`（36 位 uuid，空 = 不挂）：存进 `整理设置.json`，面板「整理 → 自动整理」有下拉，手改文件也认。保存时非法值整次拒绝（400），读盘时坏值当空串（不会因为手改坏一个键就读不了整份设置）。
+- `spawnTidySession`：设置非空且能在 `ctx.workspaceRegistry.list()` 里找到该 id → `agents.create({ meta: { cwd: entity.path } })`，**create 成功之后**再 `entity.attachSession(sessionId)`。顺序不能反：宿主 attach 时校验会话 header 的 `cwd`（realpath 后）必须等于 `entity.path`。
+- attach 失败重试一次（约 100ms，等 header 落盘）；两次都失败只写日志「整理继续」，不 dispose、不回退、不影响这一轮整理。找不到 id / 服务不在 / list() 读不出 / path 不是绝对路径 → 退回沿用旧会话 cwd，日志写清原因。
+- 接口：新增 `GET /api/tabularium/workspaces` → `[{id, path, title, sessionCount}]`（宿主没挂 workspaceRegistry 就是 `[]`，不 500）；`POST /archive/settings` 接受并校验新键。`mem_auto_tidy_status` / `GET /auto-tidy` 多 `autoTidyWorkspaceId / workspacePath / workspaceTitle / workspaceKnown`。
+- 面板：自动整理区块加「整理会话挂到哪个工作区」下拉，第一项「不挂（未分组）」，其余是 `title — path（N 个会话）`；设置里的 id 不在列表里也会回显并标「列表里没有」。
+- 测试 315 项（新增 19：设置校验 / cwd / attach 顺序 / 重试 / 两次失败不中断 / 找不到 / 无服务 / 接口 / 面板）；scenarios 第 13 组「选工作区」。
+- 运行时风险（已知，未在本机真机验证）：
+  - **attach 时机**：`create` 返回后立刻 `attachSession`，走的是宿主的 `readSessionHeader`（先查 live sessions，再读 persistence）。若那一刻 header 既没进 live 也没落盘，会失败——靠 100ms 重试兜，仍失败就是这一轮没挂上。
+  - **工作区被删 / 换机器**：设置里的 id 失效时不会报错，只会每轮写一条日志并退回旧 cwd；面板会把它标成「列表里没有」。
+  - **dispose 后的残留**：attach 成功但 followup 失败时，会话会被 dispose；本版没有主动 detach，工作区里可能留一个空会话条目（下次打开工作区时由宿主自己过滤）。
+
 ## 2.0.4 — 2026-12-07
 
 - 体积触发加「累计 token」：`autoTidyMinTotalTokens`（默认 1500000，0 = 关）。默认阈值下调：`autoTidyMinMB` 20 → 8、`autoTidyMinTurns` 300 → 150。

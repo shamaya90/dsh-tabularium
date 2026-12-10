@@ -68,6 +68,17 @@ export function makeApplyFixture() {
   putSession(CHILD, '要删的子代理')
   putSession(EMPTY, '要删的空会话')
 
+  // v2.4.0：apply 对有内容的会话要求归档件合格。这里放的是"老归档"（没有 manifest、没有 verified），
+  // 走宽检：jsonl > 1024 字节、md 非空；文件名按归档命名规则 <日期>_<标题>_<id 后 6 位>.jsonl
+  for (const id of [KEEP, MAIN, CHILD, EMPTY]) {
+    const short = id.slice(-6)
+    const base = '2026-12-06_假归档_' + short
+    const lines = [JSON.stringify(sessionEvent(id)), JSON.stringify(turnStart(1))]
+    for (let i = 0; i < 40; i += 1) lines.push(JSON.stringify(userEvent(1, '假归档内容 ' + i)))
+    writeFileSync(join(root, '原文', base + '.jsonl'), lines.join('\n') + '\n', 'utf8')
+    writeFileSync(join(root, '原文', base + '.md'), '# 假归档转写\n\n' + id + '\n', 'utf8')
+  }
+
   const wsPath = join(home, 'storages', 'workspace.json')
   const schPath = join(home, 'storages', 'schedule.json')
   const biliPath = join(home, 'bili-duty', 'config.json')

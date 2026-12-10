@@ -152,11 +152,12 @@ test('search：卡片按 hybrid 分排序，hits 带 score，旧卡不出现', (
   assert.equal(ids.includes('d'), false)
 })
 
-test('注入：带 tier 提示，仍 ≤300 字且行数不增', () => {
+test('注入：带 tier 提示，仍 ≤560 字且行数不增', () => {
   const r = root()
   addRecord(r, { text: '知识卡', kind: '知识', confidence: 'B' })
   const nav = buildNav(r)
   assert.match(nav.text, /tier：long 偏好\/知识/)
-  assert.ok(nav.chars <= 300, String(nav.chars))
+  // v2.4.1：默认预算 400 → 560
+  assert.ok(nav.chars <= 560, String(nav.chars))
   assert.ok(nav.text.split('\n').length <= 4)
 })

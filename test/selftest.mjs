@@ -64,8 +64,8 @@ console.log(byDate.text.slice(0, 600))
 line('每轮注入的记忆导航')
 const navText = captured.nav ? captured.nav.text() : ''
 console.log(navText)
-console.log('\n字数：' + navText.length + '（上限 300）')
+console.log('\n字数：' + navText.length + '（上限 560）')
 
-const ok = captured.tools.size === 17 && stats.total > 0 && searchRes.count > 0 && navText.length > 0 && navText.length <= 300
+const ok = captured.tools.size === 17 && stats.total > 0 && searchRes.count > 0 && navText.length > 0 && navText.length <= 560
 console.log('\n自测结论：' + (ok ? '通过' : '不通过'))
 process.exit(ok ? 0 : 1)

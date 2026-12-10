@@ -44,8 +44,8 @@ DeepSeek Harness 的本地长期记忆插件：记忆就是一堆能直接打开
 ```bash
 git clone https://github.com/<org>/dsh-tabularium.git
 cd dsh-tabularium
-node --test                 # 296 项；全在 %TEMP% 的假 home 里跑，不碰真实记忆
-node scripts/scenarios.mjs  # 十二组真实场景（tmpdir）
+node --test                 # 315 项；全在 %TEMP% 的假 home 里跑，不碰真实记忆
+node scripts/scenarios.mjs  # 十三组真实场景（tmpdir）
 node scripts/eval-recall.mjs --vector  # 15 条评测，基线 vs 向量（tmpdir）
 node test/client.smoke.mjs  # 客户端模块冒烟
 ```
@@ -54,6 +54,19 @@ node test/client.smoke.mjs  # 客户端模块冒烟
 - 本地调试用 `pnpm add file:<仓库路径>` 装进 profile，改完重启 DSH 生效。
 - `cordis.patch.yml` 的 `dsh.bundle.patch` 是相对路径（`./cordis.patch.yml`），npm 安装和 `file:` 安装都成立。
 - `scripts/probe-*.mjs` 是本机调试用的小工具（读已装的 DSH 或 projcache），不参与测试、也不发布。
+
+## v2.1.0 整理会话挂到指定工作区（2026-12-07）
+
+- 病根：自动整理开出来的会话也是 `agents.create({ meta: { cwd } })` 建的，cwd 沿用旧会话，于是它落在旧会话那个工作区（或者干脆「未分组」）。想让它单独归到某个工作区，得用那个工作区的 path 建，再登记进去。
+- **怎么选**：面板「记忆 → 整理 → 自动整理」里的「整理会话挂到哪个工作区」下拉，第一项「不挂（未分组）」，其余按 `标题 — 路径（N 个会话）` 列（顺序跟宿主里工作区的顺序一致）。选完点「保存自动整理」。也可以直接改 `整理设置.json` 里的 `autoTidyWorkspaceId`（36 位 uuid；空串 = 不挂）。
+- **顺序（不能反）**：`agents.create({ meta: { cwd: <工作区 path> } })` → `entity.attachSession(sessionId)`。宿主的 attach 会 realpath 校验会话 header 的 cwd 必须等于工作区的 path；先 attach 后 create，或者 cwd 不是这个 path，都必然失败。
+- attach 失败会重试一次（约 100ms，等 header 落盘）；两次都失败只写一行日志、整理照跑，这个会话就落在「未分组」——挂不上工作区不算整理失败。
+- **校验失败会怎样**：
+  - 保存时 `autoTidyWorkspaceId` 既不是 36 位 uuid 也不是空串 → 整次保存被拒（400），文件不动。静默改成「不挂」会让你以为选上了，所以宁可报错。
+  - 手改文件写坏了 → 读的时候当空串，不会因为一个键读不了整份设置。
+  - 设置里的 id 在宿主里找不到（工作区删了 / 换机器）→ 每轮日志写「workspaceRegistry.list() 里没有这个 id」，沿用旧会话 cwd；面板下拉把它显示成「列表里没有，会退回旧会话 cwd」，不假装是「不挂」。
+  - 宿主没挂 `workspaceRegistry` → 同上，日志写「宿主没挂 workspaceRegistry」，下拉只剩「不挂」。
+- **接口**：`GET /api/tabularium/workspaces` → `[{id, path, title, sessionCount}]`（面板下拉的数据源；没有服务就是 `[]`）；`mem_auto_tidy_status` 多 `autoTidyWorkspaceId / workspacePath / workspaceTitle / workspaceKnown`。
 
 ## v2.0.4 体积触发改看累计 token（2026-12-07）
 
@@ -173,6 +186,7 @@ node test/client.smoke.mjs  # 客户端模块冒烟
 - 覆盖：记忆根、`记忆库/记忆.jsonl`、`关系.md`、`01-重要信息.md`、`02-文件与路径地图.md`、`记忆索引.md`、`整理设置.json`，以及 `日记/`、`摘要/`、`原文/`、`.work/`；
 - 只读 stat：不存在就 `exists:false`，不创建目录、不抛错；
 - 面板每行：名称 + 完整路径（等宽、点一下复制）+ 大小（有就显示），不存在标灰「还没建」；
+- 下面常驻一句迁移提示：「这些文件就是全部记忆。如果你之前装在别的目录（比如旧版本的默认路径），让 AI 把它们挪到上面这个记忆根里就行——它会先列清单再搬。」
 - 概览里原来手写的文件名，改成从同一份 `files` 数据拼（`namesText`），不再写死。
 
 ## v1.0.0 打包收口（2026-12-07）
@@ -699,109 +713,3 @@ ts 是 `YYYYMMDD-HHmmss`（本地时区），和隔离区目录同一枚。
 ### 已知限制
 
 1. `mem_archive_plan` 只读日志第一帧和 projcache，不统计大日志的事件总数（JSON 里 `events: -1` 表示未统计；空会话的小日志才会真数）
-2. `mem_archive_session` 遇到同名产物直接覆盖（按 `sessionId` 幂等）；要保留历史版本得先改文件名
-3. 摘要检索是逐文件字面匹配，`摘要\` 很大时会慢；`mem_read` 只读 `.md`，不读 jsonl
-
-## 装法
-
-```powershell
-dsh plugin --profile desktop add dsh-tabularium
-# 或者从本地目录装：dsh plugin --profile desktop add file:<包目录>
-```
-
-装完重启 DSH。卸载不影响任何记忆文件。
-
-## 配置（`cordis.patch.yml` 的 config，都有默认值）
-
-| 键 | 默认 | 说明 |
-|---|---|---|
-| `root` | `~/.dsh/tabularium`（或 `$TABULARIUM_ROOT`） | 记忆根目录 |
-| `injectBudget` | `300` | 每轮注入的硬上限（字） |
-| `searchBudget` | `4000` | `mem_search` / `mem_read` 默认字数上限 |
-| `listLimit` | `40` | `mem_list` 默认条数 |
-| `context` | `true` | 是否注入导航 |
-| `order` | `9240` | 注入在上下文里的位置 |
-| `sessionsRoot` | `~/.dsh/sessions` | 会话日志根 |
-| `projcacheRoot` | `~/.dsh/storages/session_projcache/sessions` | projcache（只读标题/轮数/parentSession） |
-| `digestBudget` | `204800` | digest 字节上限（20 KB–2 MB） |
-| `autoTidyLog` | `<记忆根>/auto-tidy.log` | v0.8 巡检日志；最多 200 行，滚动截断（v0.9 的新会话失败也记这里） |
-
-## 检索范围
-
-- `记忆索引.md`、`关系.md`、`01-重要信息.md`、`02-文件与路径地图.md`（按行命中，带行号）
-- `摘要/*.md`（v0.4 加，按行命中，带文件 + 行号）
-- `日记/<YYYY-MM>/<YYYY-MM-DD>.md`（日期正好命中那天）
-- `记忆库/记忆.jsonl`（按 `text` 和 `tags` 命中，坏行跳过并计数）
-- `原文/*.jsonl` **不进搜索**；要看用 `mem_read`（读同名 `.md`）
-
-## 验收（自己跑）
-
-```powershell
-node --test                        # 296 项全过：v0.8 的 7 个纯判定 + 4 个设置键 + 5 个读占用 + 6 个巡检 + 1 个状态工具 + 1 个日志滚动 + 3 个接口用例，v0.9 的 14 个新开会话用例，v0.9.1/0.9.4 的 16 个判定/忙闲/整理占用用例（忙闲只展示、不拦触发），v0.9.2/0.9.3 的 9 个范围/提示词用例 + 5 个 apply keep 覆盖用例，v0.9.5 的 14 个大任务信号用例，v0.10.0 的 13 个多保留会话用例 + 2 个接口用例 + 1 个面板展开冒烟，v0.11.0/0.12.0 的 18 个模型选择/探测/efforts 用例，v1.0.0 的 5 个空环境首次安装用例 + v1.0.1 的 /overview 与面板用例 + v1.0.5 的 10 个安全用例（空 keep 拒绝、受保护会话、id 扩宽与碰撞、跨盘校验、YAML 校验）+ v1.0.6 的 5 个自动保护开关用例，加原有的隔离区/归档/删除/写入/检索/注入
-node scripts/probe-pressure.mjs    # 只读：从 session_projcache 打一份真实的 contextPressure 快照
-node scripts/probe-agents.mjs      # 只读：从本机 DSH（asar / checkout）打出 agents.create 的真实签名与返回形状
-node test/selftest-quarantine.mjs  # 假 home：造两批隔离区 → 列表 → 还原一个 → 再列表，打印树和动作
-node test/selftest-apply.mjs       # 假 home：dryRun → 执行 → 打印摘要、备份清单与隔离区树
-node test/selftest-archive.mjs     # 假根 + 3 个假会话，打印 plan 表与归档产物
-node test/client.smoke.mjs         # 客户端面板冒烟（命令 + 设置页渲染）
-```
-
-v0.6 / v0.7 的用例全部在 `%TEMP%` 的假 home 里造 sessions / projcache / `workspace.json` / `schedule.json` / 五个配置 / 隔离区的小样本，跑完删干净，**不碰真实目录**。
-
----
-
-## v0.2-v0.3：写入与治理（2026-12-06）
-
-| 工具 | 作用 | 关键约束 |
-|---|---|---|
-| `mem_list` / `mem_search` / `mem_stats` | 只读 | `mem_search` 的 `scope` 支持 all / index / relation / info / map / diary / memory / summary |
-| `mem_add` | 写一条卡片 | text/kind/confidence 必填；同内容不重复写，返回已有 id |
-| `mem_verify` | 升级可信度 | **C→A 必须 `by_user=true`**；写 verified_at |
-| `mem_supersede` | 新覆盖旧 | 旧的标 superseded + superseded_by/at，正文保留 |
-| `mem_forget` | 标为遗忘 | 只改 status，**不删行** |
-| `mem_restore` | 拉回 active | 清晰度回到 0.60；对 active 记录拒绝 |
-
-写入安全：路径限定在记忆根内、mtime 并发保护、写前备份（留最近 10 份）、临时文件 + rename、写后回读校验。**任何一边写的文件，`memory.py` 和插件都能读。**
-
-## v0.1：只读
-
-`mem_list` / `mem_search` / `mem_stats`、每轮 ≤300 字的记忆导航、只读面板。检索从 v0.1 起就只做字面匹配，没有 embedding。
----
-
-## v0.5：面板上的「整理」页（2026-12-06）
-
-整理这件事从工具挪到设置页单独一栏，相关设置也一起搬进去。
-
-| 区块 | 内容 |
-|---|---|
-| 说明 | v0.5 只做「扫描出清单」和「归档成文件」；删除在 v0.6 才开放 |
-| 设置 | 保留会话 id、会话日志根、projcache 根、摘要素材上限；存到记忆根的 `整理设置.json` |
-| 清单 | 扫描后逐条列出分类 / 轮数 / 大小 / 依据，每行可单独「归档」 |
-| 危险区 | v0.6 起解锁：勾选 → 手打「删除」→ 预演 → 执行（会话进隔离区，引用改到保留会话） |
-
-接口：
-
-| 方法与路径 | 作用 |
-|---|---|
-| `GET /api/tabularium/archive` | 读设置 |
-| `POST /api/tabularium/archive/settings` | 存设置（四个键） |
-| `GET /api/tabularium/archive/plan?keepSessionId=` | 扫描并写 `.work\plan-*.json` |
-| `POST /api/tabularium/archive/session` | 归档一个会话（`confirm: true`） |
-
-v0.5 的红线：这一页只写 `原文\`、`.work\` 和 `整理设置.json`，不删会话、不动 projcache / workspace.json / schedule.json / 插件配置。
-v0.6 起「删除」由危险区显式触发（`confirm: "删除"`），红线和隔离区见上面 v0.6 那一节。
-
----
-
-## v0.6.2：菜单里的「自动整理」（2026-12-06）
-
-- 客户端贡献项：`name: tidy`，标签「自动整理」，动作 = `POST /api/tabularium/tidy`
-- 宿主接口按 `sessionId` 找到活的 agent，`followup` 一条整理提示词；拿不到 agent 就返回 400
-- **宿主命令名只允许 `/^[a-z][a-z0-9_-]*$/`**；中文名（试过「整理」）会在 `ctx.commands.register` 抛 TypeError，整条回调失败、菜单里不出现任何东西。中文标签只能走客户端贡献项
-
-## 卸载 / 重装
-
-插件目录里只有代码，记忆全部是记忆根下的普通文件（`关系.md`、`日记/`、`记忆库/记忆.jsonl`……）。
-
-- 卸载插件**不会**删除任何记忆；重装后把记忆根指回原目录（或保持默认 `~/.dsh/tabularium`）就能接着用。
-- 反过来也成立：想搬机器，只需要拷走记忆根，插件重新装一份。

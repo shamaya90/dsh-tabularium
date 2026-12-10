@@ -124,7 +124,9 @@ test('到阈值：新开一个会话，followup 只发给新 handle', async () =
   assert.equal(opts.agentOptions.model, 'deepseek-chat')
   assert.equal(opts.agentOptions.reasoningEffort, 'low', '等级要用设置里的 low，不是旧会话的 max')
   assert.equal(opts.meta.cwd, 'C:\\fake\\ws', 'cwd 沿用旧会话 header 的 cwd')
-  assert.equal(opts.meta.parentSession, undefined, '不是子代理，别写 parentSession')
+  assert.equal(opts.meta.parentSession, 'session-old', 'v2.3.0：整理会话是旧会话的子代理')
+  assert.equal(opts.meta.origin, 'subagent', 'v2.3.0：标成子代理，主会话只收完成通知')
+  assert.equal(opts.meta.delegationDepth, 1, '根会话派出的子代理深度 = 1')
 
   assert.equal(old.sent.length, 0, '旧会话一条消息都不能收到')
   assert.equal(agents.children.length, 1)

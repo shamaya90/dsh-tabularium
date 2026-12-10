@@ -26,7 +26,7 @@ const OLD = 'session-old-1111-2222-3333-444455556666'
 const NEW = 'session-new-aaaa-bbbb-cccc-ddddeeeeffff'
 
 /** v0.9 那版开头，逐字抄下来当基准 */
-const LEGACY_HEAD = '这是自动整理起的独立会话。旧会话 ' + OLD + ' 仍然是我在用的，请不要把它列进删除；'
+const LEGACY_HEAD = '这是自动整理起的子代理会话。旧会话 ' + OLD + ' 仍然是我在用的，请不要把它列进删除；'
   + 'keepSessionId 用你自己 ' + NEW + '。'
   + '整理流程照旧：plan → 归档主线 → 写日记/同步档案 → apply 预演 → 等我回「删」。'
 
@@ -194,7 +194,7 @@ test('巡检：开关关 → 新会话收到老版提示词，状态写「按住
 
   const text = agents.children[0].sent[0].content[0].text
   assert.ok(text.startsWith('先自己判断现在能不能整理'), 'v0.9.4 的第一句')
-  assert.ok(text.includes('这是自动整理起的独立会话。'), '老开头还在，只是排在判断那句后面')
+  assert.ok(text.includes('这是自动整理起的子代理会话。'), '老开头还在，只是排在判断那句后面')
   assert.ok(!text.includes('所有会话'))
   assert.ok(text.endsWith(TIDY_PROMPT))
 

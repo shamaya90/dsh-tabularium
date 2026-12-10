@@ -52,16 +52,18 @@ test('预算不够时截断并报剩余', () => {
   assert.ok(r.remaining >= 1 || r.hits.length === 0)
 })
 
-test('注入 ≤300 字，且不注入会话记录/原文', () => {
+test('注入 ≤560 字，且不注入会话记录/原文', () => {
   const nav = buildNav(fx.root)
-  assert.ok(nav.chars <= 300, '实际 ' + nav.chars)
+  // v2.4.1：默认预算 400 → 560，注入多了「他是谁 / 待复核」两块
+  assert.ok(nav.chars <= 560, '实际 ' + nav.chars)
   assert.equal(nav.text.includes('jsonl'), false)
   assert.equal(nav.text.includes('原文'), false)
   assert.equal(nav.text.includes('对话'), false)
   assert.ok(nav.text.includes('去哪找'))
   assert.ok(nav.text.includes('2026-12-06'))
   assert.ok(nav.text.includes('关系.md'))
-  assert.ok(nav.text.split('\n').length <= 4)
+  // v2.4.1：夹具里有「## 他是谁」，多一行；这里只卡"别把正文灌进来"，放宽到 6 行
+  assert.ok(nav.text.split('\n').length <= 6, '行数：' + nav.text.split('\n').length)
   assert.equal(nav.truncated, false)
 
   const tight = buildNav(fx.root, 60)

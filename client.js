@@ -592,6 +592,8 @@ window.__ModuleLoader__.load({
       const [models, setModels] = React.useState(null)
       const [modelsSource, setModelsSource] = React.useState('')
       const [effortsSource, setEffortsSource] = React.useState('')
+      // v2.1.0：工作区列表（来自 /workspaces；宿主没挂 workspaceRegistry 就是空数组）
+      const [workspaces, setWorkspaces] = React.useState(null)
       const loadArchive = () => jget('/archive').then((r) => {
         if (r && r.root) setRootText(String(r.root))
         setStg(r.settings || null)
@@ -611,7 +613,10 @@ window.__ModuleLoader__.load({
           setEffortsSource(String(r.effortsSource || ''))
         })
         .catch(() => { setModels([]); setModelsSource('none'); setEffortsSource('none') })
-      React.useEffect(() => { loadArchive(); loadOverview(); loadQuarantine(); loadTidy(); loadModels() }, [])
+      const loadWorkspaces = () => jget('/workspaces')
+        .then((r) => setWorkspaces(Array.isArray(r) ? r : (Array.isArray(r && r.workspaces) ? r.workspaces : [])))
+        .catch(() => setWorkspaces([]))
+      React.useEffect(() => { loadArchive(); loadOverview(); loadQuarantine(); loadTidy(); loadModels(); loadWorkspaces() }, [])
 
       const patchStg = (k, v) => setStg((old) => ({ ...(old || {}), [k]: v }))
 
@@ -650,6 +655,8 @@ window.__ModuleLoader__.load({
             autoTidyEffort: (stg && stg.autoTidyEffort) || 'low',
             autoTidyProvider: (stg && stg.autoTidyProvider) || '',
             autoTidyModel: (stg && stg.autoTidyModel) || '',
+            // v2.1.0：整理会话挂到哪个工作区（空 = 不挂）
+            autoTidyWorkspaceId: (stg && stg.autoTidyWorkspaceId) || '',
             tidyAllOthers: Boolean(stg && stg.tidyAllOthers),
             // v1.0.6：默认开；关掉后 apply 不再自动保护执行中的会话
             autoProtectCurrent: stg ? stg.autoProtectCurrent !== false : true,
@@ -833,6 +840,43 @@ window.__ModuleLoader__.load({
             models === null ? '读模型列表…'
               : (manual ? '没探到模型列表（来源 ' + (modelsSource || 'none') + '），手填 provider / model；' : '来源 ' + (modelsSource || 'none') + '；')
                 + '等级来源 ' + effortSrc + '，选模型会自动切到该模型的默认等级或 low。'),
+        )
+      }
+
+      // v2.1.0：整理会话挂到哪个工作区（空 = 不挂，落「未分组」）
+      const workspaceField = () => {
+        const value = (stg && stg.autoTidyWorkspaceId) || ''
+        const list = Array.isArray(workspaces) ? workspaces : []
+        const known = list.some((w) => w && w.id === value)
+        const label = (w) => String(w.title || '').trim() || String(w.path || '').trim() || w.id
+        const options = [h('option', { key: '__none', value: '' }, '不挂（未分组）')]
+        // 设置里的 id 不在列表里（工作区被删了 / 换了机器）也要回显，别显示成「不挂」骗人
+        if (value && !known) {
+          options.push(h('option', { key: '__stale', value }, value + '（列表里没有，会退回旧会话 cwd）'))
+        }
+        for (const w of list) {
+          if (!w || !w.id) continue
+          options.push(h('option', { key: w.id, value: w.id },
+            label(w) + (w.path ? ' — ' + w.path : '')
+              + (Number(w.sessionCount) > 0 ? '（' + Number(w.sessionCount) + ' 个会话）' : '')))
+        }
+        return h('div', { style: { marginTop: 10 } },
+          h('div', { style: { fontSize: 12, opacity: 0.75, marginBottom: 2 } }, '整理会话挂到哪个工作区'),
+          h('select', {
+            value,
+            title: '整理会话挂到哪个工作区',
+            onChange: (e) => patchStg('autoTidyWorkspaceId', e.target.value),
+            style: {
+              width: '100%', boxSizing: 'border-box', padding: '6px 8px', borderRadius: 6,
+              border: '1px solid ' + C.border, color: C.text, background: 'transparent',
+            },
+          }, options),
+          h('div', { style: { ...mute, fontSize: 11, marginTop: 2, lineHeight: 1.5 } },
+            workspaces === null ? '读工作区列表…'
+              : list.length === 0
+                ? '宿主没给出工作区列表（没挂 workspaceRegistry，或一个工作区都还没建），新会话会落在「未分组」。'
+                : '只在「新开会话跑」开着时生效：新会话按这个工作区的路径建（cwd = path），建完再登记进去；'
+                  + 'attach 失败会隔一下重试一次，仍失败只写日志、整理照跑。'),
         )
       }
 
@@ -1030,6 +1074,7 @@ window.__ModuleLoader__.load({
               onChange: (e) => patchStg('autoTidyNewSession', e.target.checked),
             }),
             '新开会话跑（整理在另一个会话里做，当前这个 85% 的会话不用再背一条；关掉就退回排给当前会话）'),
+          workspaceField(),
           h('label', { style: { display: 'flex', gap: 6, alignItems: 'center', marginTop: 8, fontSize: 13, cursor: 'pointer' } },
             h('input', {
               type: 'checkbox',
@@ -1207,30 +1252,28 @@ window.__ModuleLoader__.load({
       // 冒烟测试会直接调它；宿主只读 inject / apply，多余的键不影响加载
       insertIntoComposer,
       apply(ctx) {
-        // 「自动整理」：客户端贡献项，菜单里显示中文标签；点一下让宿主把任务排进会话。
+        // 「记忆整理」：客户端贡献项，菜单里显示中文标签；点一下只把「记忆整理」四个字填进输入框。
         if (typeof ctx.inject === 'function') {
           ctx.inject(['commandUi'], (scope) => {
             const ui = (typeof scope.get === 'function' ? scope.get('commandUi') : undefined) || scope.commandUi
             if (!ui || typeof ui.register !== 'function') return
             scope.effect(() => ui.register({
               name: 'tidy',
-              label: () => '自动整理',
-              description: () => '把整理提示词填进输入框，不自动发送',
+              label: () => '记忆整理',
+              description: () => '把「记忆整理」填进输入框，发送由你点',
               available: () => true,
               ui: {
                 kind: 'action',
-                // v0.7 起只取提示词填进输入框，由人自己点发送（不再 POST /tidy 排消息）
+                // v2.2.0：只填触发词，长提示词留给自动整理那条路（新会话没有上下文才需要）
                 run: async () => {
                   try {
-                    const r = await jget('/prompt')
-                    if (!r || !r.ok || !r.text) throw new Error((r && r.note) || '拿不到提示词')
-                    insertIntoComposer(String(r.text))
+                    insertIntoComposer('记忆整理')
                   } catch (e) {
-                    try { window.alert('自动整理没填进去：' + String(e && e.message ? e.message : e)) } catch { /* 没有 window 就算了 */ }
+                    try { window.alert('没填进去：' + String(e && e.message ? e.message : e)) } catch { /* 没有 window 就算了 */ }
                   }
                 },
               },
-            }), 'tabularium: 自动整理')
+            }), 'tabularium: 记忆整理')
           })
         }
 

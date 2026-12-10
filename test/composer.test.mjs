@@ -82,7 +82,7 @@ test('insertIntoComposer：找不到输入框返回 false 并 alert', () => {
   assert.deepEqual(alerts, ['没找到输入框'])
 })
 
-test('自动整理：GET /prompt 后只填输入框，不 POST /tidy', async () => {
+test('记忆整理：点命令只填触发词，不发请求', async () => {
   const { doc, editable } = editableDom()
   const urls = []
   const fetchImpl = async (url, opt) => {
@@ -99,9 +99,9 @@ test('自动整理：GET /prompt 后只填输入框，不 POST /tidy', async () 
     inject: (deps, fn) => fn({ get: (n) => (n === 'commandUi' ? commandUi : slots), effect: (f) => f() }),
   }
   mod.apply(ctx)
-  assert.ok(contributed, '没有注册「自动整理」命令')
+  assert.ok(contributed, '没有注册「记忆整理」命令')
   assert.equal(contributed.ui.kind, 'action')
   await contributed.ui.run({ sessionId: 'session-x' })
-  assert.deepEqual(urls, ['GET /api/tabularium/prompt'], '只该取提示词，不该排消息')
-  assert.equal(editable.text, 'TIDY-PROMPT')
+  assert.deepEqual(urls, [], '点命令不该发任何请求')
+  assert.equal(editable.text, '记忆整理')
 })

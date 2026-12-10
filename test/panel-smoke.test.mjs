@@ -37,6 +37,11 @@ const SETTINGS = {
   exists: true,
 }
 
+const WORKSPACES = [
+  { id: '3f1c2b9a-7d4e-4a51-9b0c-2e6f5a7c8d90', path: 'D:\\ws\\alpha', title: '工作区甲', sessionCount: 2 },
+  { id: 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d', path: 'D:\\ws\\beta', title: '', sessionCount: 0 },
+]
+
 const SESSIONS = [
   { id: 'session-keep-1', shortId: 'session-keep…1', title: '甲会话', turns: 3, bytes: 2048, class: '主线', reason: '无子代理线索' },
   { id: 'session-keep-2', shortId: 'session-keep…2', title: '乙会话', turns: 1, bytes: 512, class: '子代理', reason: '日志 origin=subagent' },
@@ -108,6 +113,8 @@ function makeFetch() {
     }
     if (u.includes('/archive/settings')) return reply({ ok: true, settings: SETTINGS })
     if (u.includes('/tabularium/sessions')) return reply({ ok: true, sessions: SESSIONS })
+    // v2.1.0：工作区下拉的数据源（接口按需求直接返回数组）
+    if (u.includes('/tabularium/workspaces')) return reply(WORKSPACES)
     if (u.includes('/tabularium/models')) {
       return reply({
         ok: true,
@@ -542,4 +549,44 @@ test('v1.0.1：概览「文件在哪」列出路径、大小、还没建和迁�
   assert.ok(pathNode, '路径要可点')
   pathNode.props.onClick({ type: 'click' })
   assert.ok(copied.includes('C:\\fake\\mem'), '点一下要把路径复制走：' + JSON.stringify(copied))
+})
+test('v2.1.0：自动整理区块的工作区下拉——先「不挂」，再列工作区，选了走设置保存', async () => {
+  const { Panel, settle, calls } = boot()
+  let el = await settle(Panel)
+  const tabs = find(el, (n) => typeof n.props.onClick === 'function' && textOf(n).trim() === '整理')
+  assert.ok(tabs.length >= 1, '要有「整理」页签')
+  tabs[0].props.onClick({ type: 'click' })
+  el = await settle(Panel)
+  el = await settle(Panel)
+
+  const text = textOf(el)
+  assert.match(text, /整理会话挂到哪个工作区/, '自动整理区块要有工作区下拉')
+  assert.match(text, /只在「新开会话跑」开着时生效/, '要写清什么时候生效')
+
+  const fieldOf = () => find(el, (n) => n.type === 'select' && n.props.title === '整理会话挂到哪个工作区')[0]
+  const select = fieldOf()
+  assert.ok(select, '要有工作区下拉')
+  assert.equal(select.props.value, '', '设置里没选时回显空串')
+
+  const options = find(select, (n) => n.type === 'option').map((o) => textOf(o))
+  assert.equal(options[0], '不挂（未分组）', '第一项必须是不挂')
+  assert.ok(options.some((t) => t.includes('工作区甲') && t.includes('D:\\ws\\alpha')), '要有标题 + 路径：' + options.join(' | '))
+  assert.ok(options.some((t) => t.includes('2 个会话')), '带会话数：' + options.join(' | '))
+  assert.ok(options.some((t) => t.includes('D:\\ws\\beta')), '没有标题时用路径兜底：' + options.join(' | '))
+
+  // 选一个 → 值回显 → 点「保存自动整理」带上这个键
+  const wsId = '3f1c2b9a-7d4e-4a51-9b0c-2e6f5a7c8d90'
+  select.props.onChange({ target: { value: wsId } })
+  el = await settle(Panel)
+  assert.equal(fieldOf().props.value, wsId, '选完要回显')
+
+  const save = find(el, (n) => typeof n.props.onClick === 'function' && textOf(n).trim() === '保存自动整理')[0]
+  assert.ok(save, '要有「保存自动整理」按钮')
+  save.props.onClick({ type: 'click' })
+  el = await settle(Panel)
+  el = await settle(Panel)
+  const posted = calls.find((c) => c.method === 'POST' && c.u.includes('/archive/settings'))
+  assert.ok(posted, '要写设置')
+  assert.equal(posted.body.autoTidyWorkspaceId, wsId, '保存时带上工作区 id')
+  assert.match(textOf(el), /设置已保存/)
 })

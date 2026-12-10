@@ -3,7 +3,8 @@
  * v1.1 场景验证：只碰 tmpdir，绝不碰真实记忆根。
  *
  * 用法：node scripts/scenarios.mjs
- * 十二组：整理 / 恢复 / 手动删除 / 并发写入与锁 / 崩溃注入 → recover / 自动隔离 / 检索质量 / 冲突识别 / 向量旁路 / 面板处理冲突 / 体积触发 / 累计 token 触发。
+ * 十三组：整理 / 恢复 / 手动删除 / 并发写入与锁 / 崩溃注入 → recover / 自动隔离 / 检索质量 / 冲突识别 /
+ *         向量旁路 / 面板处理冲突 / 体积触发 / 累计 token 触发 / 选工作区。
  * 子进程模式由本文件自己复用（--child-write / --child-lock / --child-crash）。
  */
 
@@ -130,6 +131,8 @@ console.log('=== Scenario 2: 恢复（mem_quarantine_restore 预演 + 执行） 
 {
   const fx = fixture()
   const cfg = cfgOf(fx)
+  // v2.4.0：有内容的会话要先归档，才允许 apply 删除
+  check(archiveSession(fx.root, cfg, { sessionId: MAIN, confirm: true }).ok === true, '删之前先归档 MAIN')
   applyArchive({ root: fx.root, cfg, sessionsRoot: fx.sessionsRoot, projcacheRoot: fx.projcacheRoot, keepSessionIds: [KEEP], sessionIds: [MAIN], confirm: '删除' })
   const batches = listQuarantine(fx.root)
   check(batches.length === 1, '隔离区有 1 个批次', String(batches.length))
@@ -149,6 +152,8 @@ console.log('=== Scenario 3: 手动删除（plan 后外部删掉一个会话目�
   const cfg = cfgOf(fx)
   const plan = archivePlan(fx.root, cfg, { sessionsRoot: fx.sessionsRoot, keepSessionIds: [KEEP] })
   check(plan.plan.sessions.some((s) => s.id === CHILD), 'plan 里有 CHILD')
+  // v2.4.0：MAIN 有内容，先归档；CHILD 是子代理，按规矩不归档
+  check(archiveSession(fx.root, cfg, { sessionId: MAIN, confirm: true }).ok === true, '删之前先归档 MAIN')
   rmSync(fx.sessionDir(CHILD), { recursive: true, force: true })
   const run = applyArchive({ root: fx.root, cfg, sessionsRoot: fx.sessionsRoot, projcacheRoot: fx.projcacheRoot, keepSessionIds: [KEEP], sessionIds: [MAIN, CHILD], confirm: '删除' })
   check(run.note.includes('找不到'), 'note 说明缺失', run.note && run.note.slice(0, 160))
@@ -187,6 +192,8 @@ console.log('=== Scenario 5: 崩溃注入（第 1 个 move 后 exit 9）→ reco
 {
   const fx = fixture()
   const cfg = cfgOf(fx)
+  // v2.4.0：子进程里只做 apply，归档件得在这边先备好（CHILD 是子代理，不需要）
+  check(archiveSession(fx.root, cfg, { sessionId: MAIN, confirm: true }).ok === true, '崩之前先归档 MAIN')
   const payload = JSON.stringify({
     root: fx.root, sessionsRoot: fx.sessionsRoot, projcacheRoot: fx.projcacheRoot,
     keepSessionIds: [KEEP], sessionIds: [MAIN, CHILD],
@@ -580,6 +587,151 @@ console.log('=== Scenario 12: 累计 token 触发（5 MB、139 轮、2.1M token�
   const row2 = st2.sessions.find((x) => x.sessionId === sid)
   check(row2.reason === 'below-threshold', 'reason=below-threshold', row2.reason)
   check(a2.followed() === 0, '没有往会话里 followup')
+}
+
+console.log('=== Scenario 13: 选工作区（cwd = 工作区 path → attach；挂不上也不中断整理） ===')
+{
+  const root = tmpRoot('tabu-sc-ws')
+  fixtures.push(root)
+  check(root.startsWith(tmpdir()), '根目录在 tmpdir 里（没碰真实记忆根）')
+  const sessionsRoot = join(root, 'sessions')
+  const projcacheRoot = join(root, 'proj')
+  mkdirSync(sessionsRoot, { recursive: true })
+  mkdirSync(projcacheRoot, { recursive: true })
+  const cfg = resolveConfig({ root, sessionsRoot, projcacheRoot })
+
+  // 宿主 WorkspaceId(randomUUID()) 的形态
+  const WS = '3f1c2b9a-7d4e-4a51-9b0c-2e6f5a7c8d90'
+  const WS_OTHER = 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d'
+  const wsPath = join(root, 'ws-alpha')
+  const oldCwd = join(root, 'old-cwd')
+  mkdirSync(wsPath, { recursive: true })
+  const logPath = join(root, 'auto-tidy.log')
+
+  const save = (patch) => saveSettings(root, {
+    sessionsRoot, projcacheRoot,
+    autoTidyOn: true, autoTidyPercent: 85, autoTidyCooldownMin: 180,
+    autoTidyNewSession: true, autoTidyEffort: 'low',
+    ...patch,
+  }, cfg)
+
+  /** 到阈值（90%）的旧会话 */
+  const makeOld = () => ({
+    status: 'idle',
+    session: {
+      id: 'session-ws-old',
+      header: { origin: 'main', cwd: oldCwd },
+      projections: {
+        faceOf(key) {
+          return { getSnapshot: () => (key === 'contextPressure' ? { pressureTokens: 900, contextWindow: 1000 } : undefined) }
+        },
+      },
+    },
+    model: { current: () => ({ provider: 'p', model: 'm' }) },
+    sent: [],
+    followup(msg) { this.sent.push(msg) },
+  })
+
+  const makeAgents = (old) => {
+    const calls = []
+    const children = []
+    return {
+      calls, children,
+      list: () => [old, ...children],
+      get: (id) => (id === old.session.id ? old : children.find((c) => c.id === id)),
+      async create(opts) {
+        calls.push(opts)
+        const child = {
+          id: opts.sessionId,
+          session: { id: opts.sessionId, header: {} },
+          sent: [],
+          followup(msg) { this.sent.push(msg) },
+        }
+        children.push(child)
+        return { agent: child, dispose: async () => {} }
+      },
+    }
+  }
+
+  // 1) 挂得上：cwd 用工作区 path，attach 收到新会话 id
+  {
+    const saved = save({ autoTidyWorkspaceId: WS })
+    check(saved.ok === true && saved.settings.autoTidyWorkspaceId === WS, '设置里存下工作区 id', saved.note)
+    const old = makeOld()
+    const agents = makeAgents(old)
+    const attached = []
+    const ws = {
+      id: WS, path: wsPath, title: '工作区甲', sessionIds: [],
+      async attachSession(id) { attached.push(id); ws.sessionIds = [id, ...ws.sessionIds] },
+    }
+    const svc = createAutoTidyService({ root, cfg, getAgents: () => agents, logPath })
+    svc.setServices({ workspaces: { list: () => [ws] } })
+    const sum = await svc.tickOnce()
+    check(sum.fired === 1, '到阈值触发了一次', JSON.stringify(sum))
+    check(agents.calls.length === 1 && agents.calls[0].meta.cwd === wsPath,
+      'create 的 meta.cwd = 工作区的 path', agents.calls[0] && agents.calls[0].meta.cwd)
+    check(attached.length === 1 && attached[0] === agents.calls[0].sessionId,
+      'attachSession 收到的是新会话 id', JSON.stringify(attached))
+    check(agents.children[0].sent.length === 1, '提示词排进新会话')
+    check(old.sent.length === 0, '旧会话一条都不收')
+    const st = svc.getStatus()
+    check(st.workspaceKnown === true && st.workspacePath === wsPath, '状态里带 workspacePath', String(st.workspacePath))
+    check(/整理会话挂到：工作区甲/.test(st.text), '状态文字写清挂到哪个工作区')
+    check(/已挂上/.test(readFileSync(logPath, 'utf8')), '日志写「已挂上」')
+  }
+
+  // 2) attach 两次都失败：只写日志，整理继续
+  {
+    save({ autoTidyWorkspaceId: WS })
+    const old = makeOld()
+    const agents = makeAgents(old)
+    let attempts = 0
+    const ws = {
+      id: WS, path: wsPath, title: '工作区甲',
+      async attachSession() { attempts += 1; throw new Error('header 还没落盘') },
+    }
+    const svc = createAutoTidyService({ root, cfg, getAgents: () => agents, logPath })
+    svc.setServices({ workspaces: { list: () => [ws] } })
+    const sum = await svc.tickOnce()
+    check(sum.fired === 1, 'attach 两次都失败也照常触发整理', JSON.stringify(sum))
+    check(attempts === 2, 'attach 试了两次（重试一次）', String(attempts))
+    check(agents.children[0].sent.length === 1, '提示词照样排进新会话')
+    check(old.sent.length === 0, '旧会话一条都不收')
+    const log = readFileSync(logPath, 'utf8')
+    check(/挂到工作区/.test(log) && /整理继续/.test(log), '日志写明挂失败但整理继续')
+  }
+
+  // 3) 设置里的 id 不在 registry.list() 里：退回旧 cwd，并写清原因
+  {
+    save({ autoTidyWorkspaceId: WS })
+    const old = makeOld()
+    const agents = makeAgents(old)
+    let otherAttached = 0
+    const other = {
+      id: WS_OTHER, path: join(root, 'ws-beta'), title: '工作区乙',
+      async attachSession() { otherAttached += 1 },
+    }
+    const svc = createAutoTidyService({ root, cfg, getAgents: () => agents, logPath })
+    svc.setServices({ workspaces: { list: () => [other] } })
+    const sum = await svc.tickOnce()
+    check(sum.fired === 1, '找不到工作区也照常触发', JSON.stringify(sum))
+    check(agents.calls[0].meta.cwd === oldCwd, 'cwd 退回沿用旧会话的', agents.calls[0] && agents.calls[0].meta.cwd)
+    check(otherAttached === 0, '不会把会话挂到别的工作区', String(otherAttached))
+    const log = readFileSync(logPath, 'utf8')
+    check(/没有这个 id/.test(log) && /退回沿用旧会话的 cwd/.test(log), '日志写清「registry 里没有这个 id」')
+  }
+
+  // 4) 宿主没挂 workspaceRegistry：同样退回旧 cwd，不抛
+  {
+    save({ autoTidyWorkspaceId: WS })
+    const old = makeOld()
+    const agents = makeAgents(old)
+    const svc = createAutoTidyService({ root, cfg, getAgents: () => agents, logPath })
+    const sum = await svc.tickOnce()
+    check(sum.fired === 1, '没有 workspaceRegistry 也照常触发', JSON.stringify(sum))
+    check(agents.calls[0].meta.cwd === oldCwd, 'cwd 退回沿用旧会话的')
+    check(/没挂 workspaceRegistry/.test(readFileSync(logPath, 'utf8')), '日志写清「宿主没挂 workspaceRegistry」')
+  }
 }
 
 for (const p of fixtures) { try { rmSync(p, { recursive: true, force: true }) } catch { /* 清不掉算了 */ } }
