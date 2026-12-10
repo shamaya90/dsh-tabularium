@@ -13,6 +13,18 @@ test.after(() => fx.cleanup())
 const file = () => join(fx.root, '记忆库', '记忆.jsonl')
 const rows = () => readJsonl(file()).rows
 const countBak = () => readdirSync(join(fx.root, '记忆库')).filter((n) => n.startsWith('记忆.jsonl.bak-')).length
+// 通用夹具含一条坏行供读取测试使用。写入用例从可写的记忆库开始。
+writeFileSync(file(), rows().map((row) => JSON.stringify(row)).join('\n') + '\n', 'utf8')
+
+test('写入闸门保留包含坏行的原始记忆库', (t) => {
+  const isolated = makeFixture()
+  t.after(() => isolated.cleanup())
+  const path = join(isolated.root, '记忆库', '记忆.jsonl')
+  const original = readFileSync(path, 'utf8')
+  writeFileSync(path, original, 'utf8')
+  assert.throws(() => writeGate(isolated.root, (rows) => ({ rows })), /1 行无法解析/)
+  assert.equal(readFileSync(path, 'utf8'), original)
+})
 
 test('add：写入一行，id = sha1(text) 前 6 位', () => {
   const text = '测试：他喜欢在夜里写代码'

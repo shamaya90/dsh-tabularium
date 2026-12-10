@@ -205,6 +205,10 @@ test('GET /search：带 kind / confidence 时只留匹配的命中，并标 filt
   assert.equal(plain.code, 200)
   assert.ok((plain.body.hits || []).length >= 1)
   assert.equal(plain.body.filtered, undefined, '没带筛选就不该有 filtered')
+  const card = plain.body.hits.find((h) => h.kind === 'memory')
+  const matching = await call('GET', '/search?q=假记忆&kind=' + encodeURIComponent(card.kindLabel) + '&confidence=C')
+  assert.equal(matching.body.filtered, true)
+  assert.deepEqual(matching.body.hits.map((h) => h.id), [card.id])
 
   const hit = await call('GET', '/search?q=' + encodeURIComponent('假记忆') + '&confidence=C')
   assert.equal(hit.body.filtered, true)

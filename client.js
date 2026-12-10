@@ -200,6 +200,7 @@ window.__ModuleLoader__.load({
         const params = ['limit=50']
         if (k) params.push('kind=' + encodeURIComponent(k))
         if (c) params.push('confidence=' + encodeURIComponent(c))
+        if (opts.showClosed !== undefined ? opts.showClosed : showClosed) params.push('all=1')
         return jget('/entries?' + params.join('&'))
           .then((r) => setRes({ mode: 'entries', rows: r.rows || [] }))
           .catch((e) => setErr(String(e && e.message ? e.message : e)))
@@ -900,8 +901,11 @@ window.__ModuleLoader__.load({
         setDryRes(null)
       }
 
-      const canRun = Boolean(stg && keepIds.length) && sel.length > 0 && typed.trim() === '删除'
-      const canExec = canRun && Boolean(dryRes && dryRes.ok && dryRes.dryRun && (dryRes.actions || []).length)
+      const canPreview = Boolean(stg && keepIds.length) && sel.length > 0
+      const previewKey = JSON.stringify([sel, incPatch, stg])
+      const preview = dryRes?.key === previewKey ? dryRes.result : null
+      const hasPreview = Boolean(preview?.ok && preview.dryRun && (preview.actions || []).length)
+      const canExec = canPreview && hasPreview && typed.trim() === '删除'
 
       const summaryLine = (r, dry) => {
         const s = r.summary || {}
@@ -927,7 +931,7 @@ window.__ModuleLoader__.load({
 
       const runApply = async (real) => {
         setArErr(''); setArMsg('')
-        if (!canRun || (real && !canExec)) { setArErr('先勾选会话、手打「删除」，再预演一次'); return }
+        if (!canPreview || (real && !canExec)) { setArErr('请先勾选会话并预演，再输入「删除」执行'); return }
         setBusy(real ? 'apply' : 'dry')
         try {
           const r = await postJson('/archive/apply', {
@@ -936,7 +940,7 @@ window.__ModuleLoader__.load({
             includePatch: incPatch,
           })
           if (!real) {
-            setDryRes(r)
+            setDryRes({ key: previewKey, result: r })
             if (!r.ok) setArErr(r.note || '预演失败')
             return
           }
@@ -1157,7 +1161,7 @@ window.__ModuleLoader__.load({
           (plan.plan.sessions || []).map((r) => h('div', { key: r.id, style: { ...CARD, marginTop: 6 } },
             h('div', { style: { flex: 1, minWidth: 0 } },
               h('div', { style: LINE },
-                classChip(r.class) + (archived[r.id] ? '已归档 · ' : '') + (r.turns || 0) + ' 轮 · ' + bytesText(r.bytes) + ' · ' + r.reason),
+                classChip(r.class), (archived[r.id] ? '已归档 · ' : '') + (r.turns || 0) + ' 轮 · ' + bytesText(r.bytes) + ' · ' + r.reason),
               h('div', { style: { lineHeight: 1.45 } }, r.title),
               h('div', { style: { ...mute, fontSize: 11 } }, r.id),
             ),
@@ -1197,7 +1201,7 @@ window.__ModuleLoader__.load({
           h('input', {
             value: typed,
             placeholder: '手打「删除」两个字才能解锁',
-            onChange: (e) => { setTyped(e.target.value); setDryRes(null) },
+            onChange: (e) => setTyped(e.target.value),
             style: {
               width: '100%', boxSizing: 'border-box', marginTop: 8, padding: '6px 8px', borderRadius: 6,
               border: '1px solid ' + C.danger, color: C.text, background: 'transparent',
@@ -1213,21 +1217,21 @@ window.__ModuleLoader__.load({
           h('div', { style: { display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' } },
             h('button', {
               onClick: () => runApply(false),
-              disabled: !canRun || busy === 'dry' || busy === 'apply',
-              style: { padding: '6px 14px', borderRadius: 6, color: C.text, opacity: canRun ? 1 : 0.45 },
+              disabled: !canPreview || busy !== '',
+              style: { padding: '6px 14px', borderRadius: 6, color: C.text, opacity: canPreview ? 1 : 0.45 },
             }, busy === 'dry' ? '预演中…' : '预演（只算不动）'),
             h('button', {
               onClick: () => runApply(true),
-              disabled: !canExec || busy === 'dry' || busy === 'apply',
+              disabled: !canExec || busy !== '',
               style: {
                 padding: '6px 14px', borderRadius: 6, color: C.danger,
                 borderColor: C.danger, opacity: canExec ? 1 : 0.4,
               },
             }, busy === 'apply' ? '执行中…' : '执行（真的移走 / 改引用）')),
           h('div', { style: { ...mute, fontSize: 11, marginTop: 6 } },
-            canExec ? '预演结果在下面，确认无误再点执行。' : '顺序：勾选清单行 → 手打「删除」→ 预演 → 执行。'),
+            hasPreview ? '核对下方预演结果后，输入「删除」并执行。' : '勾选会话并预演，核对后输入「删除」再执行。'),
           runRes ? actionLines(runRes) : null,
-          dryRes ? actionLines(dryRes) : null,
+          preview ? actionLines(preview) : null,
         ),
         quarantineBox,
       )

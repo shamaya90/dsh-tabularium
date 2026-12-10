@@ -392,3 +392,22 @@ test('apply：清单说自检过了、文件却没了 → 也拒绝', () => {
   assert.match(r.note, /清单说自检过了，但原文 jsonl 找不到了/)
   assert.ok(existsSync(fx.sessionDir))
 })
+
+test('apply：已自检的归档只剩部分内容或缺少转写时，保留原会话', () => {
+  const id = 'session-incomplete-aa5555'
+  const fx = makeSession(id, smallSessionLog(id), proj('归档产物不完整', 1))
+  const archive = () => archiveSession(fx.root, cfgOf(fx), { sessionId: id, confirm: true })
+  const raw = archive().files.find((f) => f.kind === '原文 jsonl').path
+  writeFileSync(raw, '{"type":"session"}\n', 'utf8')
+  const truncated = applyArchive(applyArgs(fx, [id]))
+  assert.equal(truncated.ok, false)
+  assert.match(truncated.note, /原文 jsonl 字节数与自检时不一致/)
+  assert.ok(existsSync(fx.sessionDir))
+
+  const transcript = archive().files.find((f) => f.kind === '原文 md').path
+  rmSync(transcript)
+  const missing = applyArchive(applyArgs(fx, [id]))
+  assert.equal(missing.ok, false)
+  assert.match(missing.note, /原文 md 找不到了/)
+  assert.ok(existsSync(fx.sessionDir))
+})

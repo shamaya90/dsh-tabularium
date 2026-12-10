@@ -68,6 +68,10 @@ test('默认路径按 home 推导（没有任何本机字面量）', () => {
   assert.equal(CFG.sessionsRoot, join(HOME, '.dsh', 'sessions'))
   assert.equal(CFG.projcacheRoot, join(HOME, '.dsh', 'storages', 'session_projcache', 'sessions'))
   assert.equal(CFG.autoTidyLog, join(CFG.root, 'auto-tidy.log'))
+  const customRoot = join(HOME, 'my-memory')
+  const customLog = join(HOME, 'custom.log')
+  assert.equal(resolveConfig({ root: customRoot }).autoTidyLog, join(customRoot, 'auto-tidy.log'))
+  assert.equal(resolveConfig({ root: customRoot, autoTidyLog: customLog }).autoTidyLog, customLog)
 
   // 环境变量能覆盖记忆根
   assert.equal(defaultRoot({ TABULARIUM_ROOT: 'D:/tmp/x' }), 'D:/tmp/x')

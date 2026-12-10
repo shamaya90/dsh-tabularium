@@ -65,4 +65,5 @@ test('显式传 budget：照旧按预算截断', () => {
   assert.ok(tight.chars <= 60, '实际 ' + tight.chars)
   assert.equal(tight.truncated, true)
   assert.ok(tight.text.includes('（已截断）'))
+  assert.match(tight.text, /mem_search 或 mem_list/)
 })

@@ -70,3 +70,12 @@ test('digestBudget 超范围被夹住', () => {
   assert.equal(loadSettings(r, cfg).digestBudget, 2097152)
   rmSync(r, { recursive: true, force: true })
 })
+
+test('设置文件为 JSON null 时可回退默认值并重新保存', (t) => {
+  const r = root()
+  t.after(() => rmSync(r, { recursive: true, force: true }))
+  writeFileSync(settingsPath(r), 'null')
+  assert.equal(loadSettings(r, cfg).sessionsRoot, cfg.sessionsRoot)
+  assert.equal(saveSettings(r, { autoTidyOn: false }, cfg).ok, true)
+  assert.equal(loadSettings(r, cfg).autoTidyOn, false)
+})

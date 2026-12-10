@@ -88,6 +88,29 @@ test('外部命令成功：source=cmd、向量生效', () => {
   assert.equal(res.vectorUsed, true)
 })
 
+test('外部嵌入部分失败时，索引和查询保持同一来源', () => {
+  const r = root()
+  seed(r)
+  const script = join(r, 'embed.cjs')
+  const cmd = '"' + process.execPath + '" "' + script + '"'
+  const fakeEmbedder = (reject) => 'const text = require("node:fs").readFileSync(0, "utf8");'
+    + 'if (text.includes(' + JSON.stringify(reject) + ')) process.exit(1);'
+    + 'process.stdout.write(JSON.stringify(new Array(256).fill(1)));'
+
+  writeFileSync(script, fakeEmbedder('下雨'), 'utf8')
+  const { index, fallbacks } = loadOrBuildIndex(r, { embedCmd: cmd })
+  assert.equal(fallbacks, 1)
+  assert.equal(index.source, 'hashing')
+  assert.deepEqual(index.items.find((item) => item.id === 'a').vec, hashingEmbed('检索质量通过 bigram 提升'))
+  const opts = { root: r, q: '检索', scope: 'memory' }
+  assert.deepEqual(search({ ...opts, vector: true, embedCmd: cmd }), search({ ...opts, vector: true }))
+
+  writeFileSync(script, fakeEmbedder('下雨前'), 'utf8')
+  assert.equal(loadOrBuildIndex(r, { embedCmd: cmd, force: true }).index.source, 'cmd')
+  const query = { ...opts, q: '下雨前' }
+  assert.deepEqual(search({ ...query, vector: true, embedCmd: cmd }), search(query))
+})
+
 test('关时：结果与 1.3 快照一致，且不创建向量缓存', () => {
   const r = root()
   seed(r)

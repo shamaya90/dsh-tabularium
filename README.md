@@ -44,7 +44,7 @@ DeepSeek Harness 的本地长期记忆插件：记忆就是一堆能直接打开
 ```bash
 git clone https://github.com/<org>/dsh-tabularium.git
 cd dsh-tabularium
-node --test                 # 315 项；全在 %TEMP% 的假 home 里跑，不碰真实记忆
+npm test                    # 自动化测试；使用临时测试数据
 node scripts/scenarios.mjs  # 十三组真实场景（tmpdir）
 node scripts/eval-recall.mjs --vector  # 15 条评测，基线 vs 向量（tmpdir）
 node test/client.smoke.mjs  # 客户端模块冒烟
@@ -102,11 +102,7 @@ node test/client.smoke.mjs  # 客户端模块冒烟
 
 - **默认关，旁路**：关着时检索路径与 v1.3 完全一致（单测有快照断言，且不会创建 `.work/vectors.json`）。开：设置 `vectorSearch: true`，或 `mem_search` 传 `vector: true`，或面板条目页勾「向量检索（本地，默认关）」。
 - **零依赖**：默认嵌入是 256 维 bigram/词 FNV-1a hashing 向量，L2 归一化。**它衡量词面重合，不是语义相似**——同义词仍靠 `synonyms.json`，别指望它理解「电脑」和「机器」。
-- **可选外部嵌入**：设置 `vectorEmbedCmd`（或环境变量 `TABU_EMBED_CMD`）填一个本地命令；命令从 stdin 读文本，stdout 回 256 个数字的 JSON 数组，例如：
-  ```bash
-  export TABU_EMBED_CMD='node /path/to/embed.cjs'
-  ```
-  调用失败（非 0 退出、超时、JSON 不合法、长度不是 256）会自动退回 hashing，失败次数记在 `.work/vectors.json` 的 `fallbacks` 和 `vectorStatus()` 里。
+- **可选外部嵌入**：在整理设置中用 `vectorEmbedCmd` 指定本地命令（例如 `node /path/to/embed.cjs`）。命令从 stdin 读文本，在 stdout 返回含 256 个数字的 JSON 数组。构建索引时有条目嵌入失败，整个索引退回 hashing，失败次数见 `fallbacks`。使用外部索引时，如果查询嵌入失败，本次退回关键词检索。
 - **融合**：开时卡片分 = `(1-w) × 原一致性分 + w × 余弦`，`w = vectorWeight`（默认 0.25，范围 0–0.5）。`mem_search` 返回值带 `vectorUsed`。
 - **缓存**：`<记忆根>/.work/vectors.json`，字段 `version / dim / source / embedCmd / builtAt / mtime / fallbacks / items`；`记忆.jsonl` mtime 或命令变了就重建。
 - **评测**（`node scripts/eval-recall.mjs --vector`，同一 15 条评测集）：

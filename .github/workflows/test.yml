@@ -20,7 +20,7 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - name: Unit + integration tests
-        run: node --test
+        run: npm test
       - name: Client smoke (ubuntu only)
         if: runner.os == 'Linux'
         run: node test/client.smoke.mjs

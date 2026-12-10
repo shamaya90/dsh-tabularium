@@ -112,6 +112,13 @@ function makeFetch() {
       })
     }
     if (u.includes('/archive/settings')) return reply({ ok: true, settings: SETTINGS })
+    if (u.includes('/archive/plan')) {
+      return reply({ ok: true, plan: { counts: { total: 2, bytes: 4096 }, sessions: SESSIONS } })
+    }
+    if (u.includes('/archive/session')) return reply({ ok: true, events: 3, files: [] })
+    if (u.includes('/archive/apply')) {
+      return reply({ ok: true, dryRun: true, actions: [{ ok: true, kind: '会话', path: '预演目标' }] })
+    }
     if (u.includes('/tabularium/sessions')) return reply({ ok: true, sessions: SESSIONS })
     // v2.1.0：工作区下拉的数据源（接口按需求直接返回数组）
     if (u.includes('/tabularium/workspaces')) return reply(WORKSPACES)
@@ -366,6 +373,35 @@ test('保留会话：折叠行显示已选数量，点开能渲染会话列表�
   effortSelect = effortOf(el)
   assert.deepEqual(optTexts(effortSelect), ['low', 'medium', 'high'])
   assert.equal(effortSelect.props.value, 'low')
+})
+
+test('整理预演不要求确认词，归档新勾选的会话后须重新预演', async () => {
+  const { Panel, settle, calls } = boot()
+  let el = await settle(Panel)
+  const button = (label) => find(el, (n) => n.type === 'button' && textOf(n).trim() === label)[0]
+  button('整理').props.onClick()
+  el = await settle(Panel)
+  button('扫描会话').props.onClick()
+  el = await settle(Panel)
+  const check = find(el, (n) => n.type === 'label' && textOf(n).trim() === '选')[0]
+  find(check, (n) => n.type === 'input')[0].props.onChange()
+  el = await settle(Panel)
+  const preview = () => button('预演（只算不动）')
+  const execute = () => button('执行（真的移走 / 改引用）')
+  assert.equal(preview().props.disabled, false)
+  preview().props.onClick()
+  el = await settle(Panel)
+  assert.deepEqual(calls.find((call) => call.u.endsWith('/archive/apply')).body.sessionIds, [SESSIONS[0].id])
+  assert.equal(execute().props.disabled, true)
+  find(el, (n) => n.type === 'input' && n.props.placeholder?.includes('手打「删除」'))[0]
+    .props.onChange({ target: { value: '删除' } })
+  el = await settle(Panel)
+  assert.equal(execute().props.disabled, false)
+  const archiveButtons = find(el, (n) => n.type === 'button' && textOf(n).trim() === '归档')
+  archiveButtons[1].props.onClick()
+  el = await settle(Panel)
+  assert.equal(execute().props.disabled, true)
+  assert.doesNotMatch(textOf(el), /预演目标/)
 })
 
 test('v1.2：条目行显示 tier 小标签', async () => {
